@@ -1,0 +1,22 @@
+{
+  "name": "mbow",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test && playwright test",
+    "wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --lib --target wasm32-unknown-unknown && mkdir -p public && cp target/wasm32-unknown-unknown/release/mbow.wasm public/",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource/jersey-10": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "private": true
+}

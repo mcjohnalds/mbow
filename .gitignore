@@ -1,0 +1,6 @@
+/target
+/node_modules
+/dist
+/public/mbow.wasm
+/test-results
+/playwright-report

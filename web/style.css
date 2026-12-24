@@ -1,0 +1,12 @@
+body{margin:0;overflow:hidden;background:#88ccfa;user-select:none;font:clamp(17px,1.6vw,26px) 'Jersey 10',monospace;color:white;text-shadow:2px 2px #1d1c24}
+canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
+#aim,#name{position:fixed;pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%)}
+#aim{width:17px;height:17px;background:white;clip-path:polygon(0 44%,44% 44%,44% 0,56% 0,56% 44%,100% 44%,100% 56%,56% 56%,56% 100%,44% 100%,44% 56%,0 56%);mix-blend-mode:difference}
+#name{background:#0005;font-size:.9rem;text-shadow:none;padding:0 .28em;white-space:nowrap}
+section{position:fixed;inset:0;display:flex;align-items:center;justify-content:end;flex-direction:column;padding:0 1em 6vh;text-align:center;background:linear-gradient(transparent 70%,#0008)}
+[hidden]{display:none}
+button{font:inherit;font-size:1.2rem;text-shadow:inherit;color:inherit;cursor:pointer;background:#616369;border:2px solid #171619;box-shadow:inset 2px 2px #fff6,inset -2px -2px #0006;padding:.3em 2.4em;margin-bottom:.55em}
+button:hover{outline:2px solid white}
+#look{display:flex;align-items:center;gap:.65em;background:#0008;padding:.35em .7em;margin-bottom:.65em}
+input[type=range]{width:min(35vw,12em);margin:0;cursor:pointer;accent-color:white}
+output{width:2.2em;text-align:right}

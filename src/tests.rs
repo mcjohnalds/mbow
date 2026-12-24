@@ -1,0 +1,248 @@
+use super::*;
+
+const IDLE: Action = Action {
+    forward: 0.,
+    right: 0.,
+    yaw: 0.,
+    pitch: 0.,
+    sprint: false,
+    jump: false,
+    draw: false,
+    sneak: false,
+};
+
+fn run(g: &mut Duel, a: Action, ticks: u32) {
+    for _ in 0..ticks {
+        g.step([a, IDLE]);
+    }
+}
+
+#[test]
+fn idle_bot_and_release_threshold() {
+    let mut g = Duel::default();
+    run(&mut g, Action { draw: true, ..IDLE }, 2);
+    run(&mut g, IDLE, 120);
+    assert_eq!(g.players[0].shots, 0);
+    assert_eq!(g.players[1].pos, Vec3(0., 0., -6.));
+    assert_eq!(g.players[1].shots, 0);
+}
+
+#[test]
+fn charged_hits_end_round() {
+    let mut g = Duel::default();
+    for _ in 0..4 {
+        let hp = g.players[1].health;
+        run(&mut g, Action { draw: true, ..IDLE }, HZ);
+        run(&mut g, IDLE, 20);
+        assert!((hp.saturating_sub(10)..=hp.saturating_sub(6)).contains(&g.players[1].health));
+        if g.finished() {
+            break;
+        }
+    }
+    assert!(g.finished());
+
+    let ticks = g.ticks;
+    run(&mut g, IDLE, 30);
+    assert_eq!(ticks, g.ticks);
+}
+
+#[test]
+fn movement_and_draw_continue_through_respawn() {
+    let mut g = Duel::default();
+    g.players[1].health = 0;
+    g.players[0].pos = Vec3(-0.7, 0., -6.);
+    g.arrows[0].state = 3;
+    let action = Action {
+        right: 1.,
+        draw: true,
+        ..IDLE
+    };
+    for _ in 1..HZ {
+        g.play(action);
+    }
+    assert_eq!(g.players[1].health, 0);
+    assert!(g.players[0].pos.0 > 0.);
+    g.play(action);
+    assert_eq!(g.players[1].health, 20);
+    assert_eq!(g.players[1].pos.2, 6.);
+    assert_eq!(g.arrows[0].state, 0);
+    assert_eq!(g.players[0].draw_ticks, DRAW_TICKS);
+    g.play(IDLE);
+    assert!(g.arrows[0].critical);
+}
+
+#[test]
+fn arrow_drops_and_sticks() {
+    let mut g = Duel::default();
+    run(&mut g, Action { draw: true, ..IDLE }, 8);
+    run(&mut g, IDLE, 60);
+    assert_eq!(g.arrows[0].state, 2);
+    assert!(g.arrows[0].pos.1.abs() < 0.001);
+    assert_eq!(g.players[1].health, 20);
+}
+
+#[test]
+fn walking_sprinting_and_drawing() {
+    for (sprint, draw, expected) in [
+        (false, false, 4.32),
+        (true, false, 5.61),
+        (true, true, 0.86),
+    ] {
+        let mut g = Duel::default();
+        let a = Action {
+            forward: 1.,
+            sprint,
+            draw,
+            ..IDLE
+        };
+        run(&mut g, a, 10);
+        let start = g.players[0].pos.2;
+        run(&mut g, a, HZ);
+        assert!((start - g.players[0].pos.2 - expected).abs() < 0.02);
+    }
+}
+
+#[test]
+fn jump_land_and_stop_at_boundary() {
+    let mut g = Duel::default();
+    run(&mut g, Action { jump: true, ..IDLE }, 6);
+    assert!(g.players[0].pos.1 > 1.);
+    run(
+        &mut g,
+        Action {
+            forward: -1.,
+            sprint: true,
+            ..IDLE
+        },
+        180,
+    );
+    assert_eq!(g.players[0].pos, Vec3(0., 0., DEPTH - RADIUS));
+}
+
+#[test]
+fn both_slots_can_shoot() {
+    let mut g = Duel::default();
+    for _ in 0..HZ {
+        g.step([IDLE, Action { draw: true, ..IDLE }]);
+    }
+    g.step([
+        IDLE,
+        Action {
+            yaw: std::f32::consts::PI,
+            ..IDLE
+        },
+    ]);
+    run(&mut g, IDLE, 20);
+    assert!((10..=14).contains(&g.players[0].health));
+}
+
+#[test]
+fn full_draw_has_spread_and_variable_critical_damage() {
+    let mut rng = Random(4895);
+    let mut shooter = Archer::spawn(0.);
+    let mut bonuses = [false; 5];
+    let mut extremes = (0f32, 0f32);
+    for _ in 0..512 {
+        shooter.draw_ticks = 20;
+        let mut arrow = shooter.shoot(IDLE, 0, &mut rng).unwrap();
+        let Vec3(x, y, z) = arrow.velocity;
+        for offset in [x, y, z + 3.] {
+            assert!(offset.abs() < 0.051683);
+        }
+        extremes = (extremes.0.min(x), extremes.1.max(x));
+        arrow.velocity = Vec3(0., 0., -2.92);
+        bonuses[(arrow.damage(&mut rng) - 6) as usize] = true;
+        arrow.critical = false;
+        assert_eq!(arrow.damage(&mut rng), 6);
+    }
+    assert!(extremes.0 < -0.035 && extremes.1 > 0.035);
+    assert!(bonuses.into_iter().all(|seen| seen));
+}
+
+#[test]
+fn strafing_and_airborne_shots_inherit_actual_displacement() {
+    for jump in [false, true] {
+        let mut still = Duel::default();
+        let mut moving = Duel::default();
+        let draw = Action { draw: true, ..IDLE };
+        run(&mut still, draw, 20);
+        run(&mut moving, draw, 19);
+        let before = moving.players[0].pos;
+        run(
+            &mut moving,
+            Action {
+                jump,
+                right: 1.,
+                ..draw
+            },
+            1,
+        );
+        let movement = moving.players[0].pos - before;
+        run(&mut moving, IDLE, 1);
+        run(&mut still, IDLE, 1);
+        let delta = moving.arrows[0].pos - still.arrows[0].pos;
+        assert!((delta.0 - 2. * movement.0).abs() < 1e-5);
+        assert!((delta.1 - 2. * movement.1).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn diagonal_draw_preserves_each_axis() {
+    let mut g = Duel::default();
+    run(
+        &mut g,
+        Action {
+            forward: 1.,
+            right: 1.,
+            draw: true,
+            ..IDLE
+        },
+        1,
+    );
+    let pos = g.players[0].pos;
+    assert!((pos.0 - 0.0196).abs() < 1e-6);
+    assert!((6. - pos.2 - 0.0196).abs() < 1e-6);
+}
+
+#[test]
+fn glancing_hits_gain_margin_until_tick_eight() {
+    let b = Archer::spawn(0.).bounds();
+    for (age, x, hit) in [
+        (2, 0.31, false),
+        (3, 0.34, true),
+        (4, 0.41, false),
+        (8, 0.59, true),
+        (12, 0.61, false),
+    ] {
+        let arrow = Arrow {
+            pos: Vec3(x, 1., 1.),
+            velocity: Vec3(0., 0., -2.),
+            age,
+            ..Arrow::default()
+        };
+        assert_eq!(arrow.contact(b, 2.).is_some(), hit);
+        assert!(arrow.contact(b, 0.1).is_none());
+    }
+}
+
+#[test]
+fn stronger_hit_during_cooldown_only_adds_excess_damage() {
+    let mut g = Duel::default();
+    let dir = Vec3(1., 0., 0.);
+    let target = &mut g.players[1];
+    target.velocity = Vec3(0.2, 0., 0.1);
+    assert!(target.hit(4, dir));
+    assert_eq!(target.velocity, Vec3(0.5, 0.4, 0.05));
+    run(&mut g, IDLE, 9);
+    let airborne = g.players[1].velocity;
+    assert!(!g.players[1].hit(4, dir));
+    assert!(g.players[1].hit(7, dir));
+    assert_eq!(g.players[1].health, 13);
+    assert_eq!(g.players[1].velocity, airborne);
+    run(&mut g, IDLE, 1);
+    let vertical = g.players[1].velocity.1;
+    assert!(!g.players[1].grounded);
+    assert!(g.players[1].hit(5, dir));
+    assert_eq!(g.players[1].health, 8);
+    assert_eq!(g.players[1].velocity.1, vertical);
+}

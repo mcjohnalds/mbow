@@ -23,11 +23,17 @@ def train(name: str, updates: int, groups: int, seed: int):
     import torch
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
+    from training.policy import load
     from training.train import train as run
 
     torch.set_float32_matmul_precision("high")
+    runs = Path("/runs")
+    validation = {
+        opponent: load(runs / opponent / "policy-300.pt").cuda()
+        for opponent in ("duel-1", "local-43", "local-44")
+    }
     with sdpa_kernel(SDPBackend.MATH):
-        run(Path("/runs") / name, updates, groups, seed, "cuda", volume.commit)
+        run(runs / name, updates, groups, seed, "cuda", validation, volume.commit)
 
 
 @app.local_entrypoint()

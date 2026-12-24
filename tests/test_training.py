@@ -1,5 +1,10 @@
 import copy
+import json
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -7,7 +12,15 @@ from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
 from training.policy import Policy
-from training.train import GROUP, advantages, make_rollout, optimize, sample
+from training.train import (
+    GROUP,
+    advantages,
+    make_rollout,
+    optimize,
+    sample,
+    train,
+    validate,
+)
 
 
 class TrainingTest(unittest.TestCase):
@@ -34,6 +47,37 @@ class TrainingTest(unittest.TestCase):
         )
         action = sample(torch.zeros(6, 5, 9), 3)
         torch.testing.assert_close(action, action[::3].repeat_interleave(3, dim=0))
+
+    def test_validation_repeats_without_changing_training_randomness(self):
+        policy = Policy().eval()
+        opponents = {"old": Policy(local=False).eval()}
+        state = torch.get_rng_state()
+        first = validate(policy, opponents)
+        torch.testing.assert_close(torch.get_rng_state(), state)
+        torch.rand(10)
+        self.assertEqual(validate(policy, opponents), first)
+
+    def test_four_checks_without_improvement_keep_the_best_checkpoint(self):
+        loss = {"bot": {"wins": 0, "losses": 1, "draws": 0}}
+        draw = {"bot": {"wins": 0, "losses": 0, "draws": 1}}
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
+            patch("training.train.optimize", return_value=0),
+            patch(
+                "training.train.evaluate", side_effect=[loss, loss, draw, draw, loss, draw, loss]
+            ),
+            redirect_stdout(None),
+        ):
+            path = Path(tmp) / "run"
+            train(path, 400, 1, 42, "cpu", {"bot": Policy()})
+            rows = [json.loads(line) for line in (path / "metrics.jsonl").read_text().splitlines()]
+            checks = [row for row in rows if "eval" in row]
+            self.assertEqual([r["update"] for r in checks], list(range(25, 176, 25)))
+            self.assertEqual(checks[2]["score"], 0.5)
+            self.assertEqual(rows[-1]["update"], 175)
+            self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 75)
+            self.assertTrue((path / "policy-175.pt").exists())
 
     def test_grpo_changes_only_the_learner(self):
         policy = Policy().eval()

@@ -17,6 +17,8 @@ from .policy import HISTORY, Policy
 
 GROUP = 8
 STEPS = 80
+EVAL_INTERVAL = 25
+PATIENCE = 4
 
 
 def advantages(rewards, group_size):
@@ -129,15 +131,25 @@ def evaluate(policy, opponents, count=128, seed=700001):
     return results
 
 
-def train(path: Path, updates, groups, seed, device, commit=lambda: None):
+def validate(policy, opponents):
+    with torch.random.fork_rng():
+        torch.manual_seed(700001)
+        results = evaluate(policy, opponents)
+    points = sum(r["wins"] + 0.5 * r["draws"] for r in results.values())
+    games = sum(r["wins"] + r["losses"] + r["draws"] for r in results.values())
+    return results, points / games
+
+
+def train(path: Path, updates, groups, seed, device, validation, commit=lambda: None):
     torch.set_num_threads(2)
     torch.manual_seed(seed)
     rng = random.Random(seed)
     policy = Policy().to(device).eval()
     opponent = copy.deepcopy(policy)
     play = make_rollout(policy, opponent, GROUP)
-    initial = copy.deepcopy(policy)
-    pool = deque([initial], maxlen=6)
+    pool = deque([copy.deepcopy(policy)], maxlen=6)
+    best_score = -1
+    stale = 0
     objective = GRPOLoss(policy, entropy_coeff=0.003, masking_strategy="generic")
     objective.set_keys(action="actions", sample_log_prob="old")
     optimizer = torch.optim.AdamW(policy.parameters(), lr=0.0006, fused=policy.bias.is_cuda)
@@ -150,7 +162,8 @@ def train(path: Path, updates, groups, seed, device, commit=lambda: None):
         entropy = optimize(objective, optimizer, data)
         if update % 10 == 0:
             pool.append(copy.deepcopy(policy))
-        if update == 1 or update % 10 == 0 or update == updates:
+        check = update % EVAL_INTERVAL == 0 or update == updates
+        if update == 1 or update % 10 == 0 or check:
             row = dict(
                 update=update,
                 seconds=round(time.monotonic() - start, 2),
@@ -158,17 +171,27 @@ def train(path: Path, updates, groups, seed, device, commit=lambda: None):
                 entropy=entropy,
                 **stats,
             )
-            if update % 100 == 0 or update == updates:
-                row["eval"] = evaluate(
-                    policy,
-                    {"initial": initial, "still": "still", "strafe": "strafe", "recent": pool[0]},
-                )
-                torch.save(
-                    {"local": policy.local, "policy": policy.state_dict()},
-                    path / f"policy-{update}.pt",
-                )
+            if check:
+                row["eval"], score = validate(policy, validation)
+                checkpoint = {
+                    "local": policy.local,
+                    "policy": policy.state_dict(),
+                    "update": update,
+                }
+                if score > best_score:
+                    best_score = score
+                    best_update = update
+                    stale = 0
+                    torch.save(checkpoint, path / "best.pt")
+                else:
+                    stale += 1
+                row.update(score=score, best_update=best_update, stale=stale)
+                if update % 100 == 0 or update == updates or stale >= PATIENCE:
+                    torch.save(checkpoint, path / f"policy-{update}.pt")
             print(json.dumps(row), flush=True)
             with (path / "metrics.jsonl").open("a") as f:
                 print(json.dumps(row), file=f)
-            if "eval" in row:
+            if check:
                 commit()
+                if stale >= PATIENCE:
+                    break

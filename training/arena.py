@@ -1,0 +1,46 @@
+import ctypes as c
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+
+def load_library():
+    suffix = "dylib" if sys.platform == "darwin" else "so"
+    lib = c.CDLL(str(Path(f"target/release/libmbow.{suffix}").resolve()))
+    lib.create_batch.argtypes = [c.c_void_p, c.c_size_t]
+    lib.create_batch.restype = c.c_void_p
+    lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
+    lib.step_batch.restype = None
+    lib.free_batch.argtypes = [c.c_void_p]
+    lib.free_batch.restype = None
+    return lib
+
+
+lib = load_library()
+
+
+class Arena:
+    def __init__(self, seeds):
+        seeds = np.ascontiguousarray(seeds, dtype=np.uint32)
+        self.n = len(seeds)
+        self.batch = lib.create_batch(seeds.ctypes.data, self.n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        lib.free_batch(self.batch)
+        self.batch = None
+
+    def step(self, actions=None):
+        if not self.batch:
+            raise RuntimeError("Closed arena")
+        if actions is not None:
+            if actions.shape != (2, self.n, 5) or actions.dtype != torch.uint8:
+                raise ValueError("Expected uint8 actions of shape [2, batch, 5]")
+            actions = actions.cpu().contiguous()
+        obs = torch.empty((2, self.n, 32), dtype=torch.float32, device="cpu")
+        lib.step_batch(self.batch, None if actions is None else actions.data_ptr(), obs.data_ptr())
+        return obs

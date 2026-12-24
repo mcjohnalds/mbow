@@ -3,18 +3,32 @@ use super::*;
 pub(super) type Decision = [u8; 5];
 pub(super) type Observation = [f32; 32];
 
-pub(super) fn observe(game: &Duel, side: usize) -> Observation {
+pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
     let mut obs = [0.; 32];
     let me = game.players[side];
     let enemy = game.players[1 - side];
-    for (out, p) in obs.as_chunks_mut::<11>().0.iter_mut().zip([me, enemy]) {
-        out.copy_from_slice(&[
-            p.pos.0 / WIDTH,
-            p.pos.1,
-            p.pos.2 / DEPTH,
-            p.movement.0 * 4.,
-            p.movement.1 * 2.,
-            p.movement.2 * 4.,
+    let Vec3(x, y, z) = enemy.pos - me.pos;
+    let d = x.hypot(z).max(0.001);
+    let (fx, fz) = if x == 0. && z == 0. {
+        (0., -1.)
+    } else {
+        (x / d, z / d)
+    };
+    let project = |v: Vec3| Vec3(fx * v.2 - fz * v.0, v.1, fx * v.0 + fz * v.2);
+    let players = [(me, d / 16., 1.), (enemy, y, -1.)];
+    for (out, (p, offset, sign)) in obs.as_chunks_mut::<11>().0.iter_mut().zip(players) {
+        let movement = if local {
+            let facing = project(p.facing * sign);
+            out[..3].copy_from_slice(&[offset, facing.0.atan2(facing.2), p.pitch]);
+            project(p.movement)
+        } else {
+            out[..3].copy_from_slice(&[p.pos.0 / WIDTH, p.pos.1, p.pos.2 / DEPTH]);
+            p.movement
+        };
+        out[3..].copy_from_slice(&[
+            movement.0 * 4.,
+            movement.1 * 2.,
+            movement.2 * 4.,
             p.health as f32 / 20.,
             p.draw_ticks as f32 / DRAW_TICKS as f32,
             p.grounded as u8 as f32,
@@ -22,24 +36,48 @@ pub(super) fn observe(game: &Duel, side: usize) -> Observation {
             p.sneaking as u8 as f32,
         ]);
     }
-    let Vec3(x, _, z) = enemy.pos - me.pos;
-    let d = x.hypot(z).max(0.001);
-    let lateral = |p: Archer| (x * p.movement.2 - z * p.movement.0) * 4. / d;
-    obs[22..27].copy_from_slice(&[d / 16., x / d, z / d, lateral(me), lateral(enemy)]);
-    if let Some(arrow) = game
+    let arrow = game
         .arrows
         .iter()
         .filter(|a| a.state == 1 && a.owner != side)
-        .min_by_key(|a| a.age)
-    {
-        let Vec3(x, y, z) = arrow.pos - me.pos;
-        obs[27..].copy_from_slice(&[
-            x / 16.,
-            y / 4.,
-            z / 16.,
-            arrow.velocity.0 / 3.,
-            arrow.velocity.2 / 3.,
-        ]);
+        .min_by_key(|a| a.age);
+    if local {
+        let wall = |dx: f32, dz: f32| {
+            let axis = |pos: f32, dir: f32, limit: f32| {
+                if dir == 0. {
+                    f32::INFINITY
+                } else {
+                    (limit - RADIUS - dir.signum() * pos) / dir.abs()
+                }
+            };
+            axis(me.pos.0, dx, WIDTH).min(axis(me.pos.2, dz, DEPTH)) / 16.
+        };
+        obs[22..26].copy_from_slice(&[wall(fx, fz), wall(-fx, -fz), wall(-fz, fx), wall(fz, -fx)]);
+        if let Some(a) = arrow {
+            let p = project(a.pos - me.pos);
+            let v = project(a.velocity);
+            obs[26..].copy_from_slice(&[
+                p.0 / 16.,
+                p.1 / 4.,
+                p.2 / 16.,
+                v.0 / 3.,
+                v.1 / 3.,
+                v.2 / 3.,
+            ]);
+        }
+    } else {
+        let lateral = |p: Archer| (x * p.movement.2 - z * p.movement.0) * 4. / d;
+        obs[22..27].copy_from_slice(&[d / 16., fx, fz, lateral(me), lateral(enemy)]);
+        if let Some(a) = arrow {
+            let Vec3(x, y, z) = a.pos - me.pos;
+            obs[27..].copy_from_slice(&[
+                x / 16.,
+                y / 4.,
+                z / 16.,
+                a.velocity.0 / 3.,
+                a.velocity.2 / 3.,
+            ]);
+        }
     }
     obs
 }

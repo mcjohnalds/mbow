@@ -24,6 +24,8 @@ unsafe extern "C" fn step_batch(
     batch: *mut Vec<Duel>,
     decisions: *const Decision,
     out: *mut Observation,
+    local_first: bool,
+    local_second: bool,
 ) {
     let games = unsafe { &mut *batch };
     let n = games.len();
@@ -46,7 +48,7 @@ unsafe extern "C" fn step_batch(
                 game.step(actions);
                 game.step(actions);
             }
-            *left = observe(game, 0);
-            *right = observe(game, 1);
+            *left = observe(game, 0, local_first);
+            *right = observe(game, 1, local_second);
         });
 }

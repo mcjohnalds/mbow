@@ -4,14 +4,8 @@ from pathlib import Path
 
 import torch
 
-from .policy import Policy
+from .policy import load
 from .train import evaluate
-
-
-def load(path):
-    policy = Policy().eval()
-    policy.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
-    return policy
 
 
 def main():

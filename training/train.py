@@ -52,13 +52,14 @@ def make_rollout(policy, opponent, group_size=1):
 
     if policy.bias.is_cuda and group_size > 1:
         decide = CudaGraphModule(decide)
-    return partial(rollout, decide, policy.bias.device, group_size)
+    local = (policy.local, opponent.local if isinstance(opponent, Policy) else True)
+    return partial(rollout, decide, policy.bias.device, group_size, local)
 
 
 @torch.no_grad()
-def rollout(decide, device, group_size, seeds, side, steps=STEPS):
+def rollout(decide, device, group_size, local, seeds, side, steps=STEPS):
     records = []
-    with Arena(seeds) as arena:
+    with Arena(seeds, local if side == 0 else local[::-1]) as arena:
         obs = arena.step()
         history = obs.to(device).unsqueeze(2).expand(-1, -1, HISTORY, -1)
         alive = (obs[:, :, 6] > 0).all(0)
@@ -162,7 +163,10 @@ def train(path: Path, updates, groups, seed, device, commit=lambda: None):
                     policy,
                     {"initial": initial, "still": "still", "strafe": "strafe", "recent": pool[0]},
                 )
-                torch.save(policy.state_dict(), path / f"policy-{update}.pt")
+                torch.save(
+                    {"local": policy.local, "policy": policy.state_dict()},
+                    path / f"policy-{update}.pt",
+                )
             print(json.dumps(row), flush=True)
             with (path / "metrics.jsonl").open("a") as f:
                 print(json.dumps(row), file=f)

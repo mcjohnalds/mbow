@@ -7,8 +7,9 @@ HEADS = (9, 3, 3, 7, 7)
 
 
 class Policy(nn.Module):
-    def __init__(self):
+    def __init__(self, local=True):
         super().__init__()
+        self.local = local
         self.embed = nn.Linear(32, 64)
         self.position = nn.Parameter(torch.randn(HISTORY, 64) * 0.05)
         self.encoder = nn.TransformerEncoderLayer(64, 4, 128, dropout=0, batch_first=True)
@@ -30,3 +31,10 @@ class Policy(nn.Module):
         dist = Categorical(logits=self(data["frames"]), validate_args=False)
         dist.mask = data["mask"]
         return dist
+
+
+def load(path):
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    policy = Policy(local=state.get("local", False)).eval()
+    policy.load_state_dict(state.get("policy", state))
+    return policy

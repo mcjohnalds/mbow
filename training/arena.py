@@ -11,7 +11,7 @@ def load_library():
     lib = c.CDLL(str(Path(f"target/release/libmbow.{suffix}").resolve()))
     lib.create_batch.argtypes = [c.c_void_p, c.c_size_t]
     lib.create_batch.restype = c.c_void_p
-    lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
+    lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p, c.c_bool, c.c_bool]
     lib.step_batch.restype = None
     lib.free_batch.argtypes = [c.c_void_p]
     lib.free_batch.restype = None
@@ -22,7 +22,8 @@ lib = load_library()
 
 
 class Arena:
-    def __init__(self, seeds):
+    def __init__(self, seeds, local=(True, True)):
+        self.local = local
         seeds = np.ascontiguousarray(seeds, dtype=np.uint32)
         self.n = len(seeds)
         self.batch = lib.create_batch(seeds.ctypes.data, self.n)
@@ -42,5 +43,7 @@ class Arena:
                 raise ValueError("Expected uint8 actions of shape [2, batch, 5]")
             actions = actions.cpu().contiguous()
         obs = torch.empty((2, self.n, 32), dtype=torch.float32, device="cpu")
-        lib.step_batch(self.batch, None if actions is None else actions.data_ptr(), obs.data_ptr())
+        lib.step_batch(
+            self.batch, None if actions is None else actions.data_ptr(), obs.data_ptr(), *self.local
+        )
         return obs

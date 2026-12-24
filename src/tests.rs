@@ -246,3 +246,45 @@ fn stronger_hit_during_cooldown_only_adds_excess_damage() {
     assert_eq!(g.players[1].health, 8);
     assert_eq!(g.players[1].velocity.1, vertical);
 }
+
+#[test]
+fn local_view_tracks_motion_aim_walls_and_arrows_through_half_turn() {
+    let mut g = Duel::default();
+    assert_eq!(
+        controls::observe(&g, 0, true),
+        controls::observe(&g, 1, true)
+    );
+    g.players[0].pos = Vec3(2., 0., 3.);
+    g.players[1].pos = Vec3(2., 1., -5.);
+    g.players[0].movement = Vec3(0.25, 0., -0.125);
+    g.players[1].movement = Vec3(-0.125, 0.25, 0.);
+    g.players[1].facing = Vec3(-1., 0., 0.);
+    g.players[1].pitch = 0.1;
+    g.arrows[0] = Arrow {
+        owner: 1,
+        state: 1,
+        pos: Vec3(3., 2., -1.),
+        velocity: Vec3(-1.5, -0.75, 3.),
+        ..Arrow::default()
+    };
+    let obs = controls::observe(&g, 0, true);
+    assert_eq!(&obs[..6], &[0.5, 0., 0., 1., 0., 0.5]);
+    assert_eq!(
+        &obs[11..17],
+        &[1., std::f32::consts::FRAC_PI_2, 0.1, -0.5, 0.5, 0.]
+    );
+    assert_eq!(
+        &obs[22..26],
+        &[18.7 / 16., 12.7 / 16., 9.7 / 16., 13.7 / 16.]
+    );
+    assert_eq!(&obs[26..], &[0.0625, 0.5, 0.25, -0.5, -0.25, -1.]);
+    let rotate = |v: Vec3| Vec3(-v.0, v.1, -v.2);
+    for p in &mut g.players {
+        p.pos = rotate(p.pos);
+        p.facing = rotate(p.facing);
+        p.movement = rotate(p.movement);
+    }
+    g.arrows[0].pos = rotate(g.arrows[0].pos);
+    g.arrows[0].velocity = rotate(g.arrows[0].velocity);
+    assert_eq!(controls::observe(&g, 0, true), obs);
+}

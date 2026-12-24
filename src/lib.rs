@@ -118,6 +118,8 @@ pub struct Archer {
     pub pos: Vec3,
     pub velocity: Vec3,
     movement: Vec3,
+    facing: Vec3,
+    pitch: f32,
     pub health: u32,
     pub draw_ticks: u32,
     pub grounded: bool,
@@ -133,6 +135,8 @@ impl Archer {
             pos: Vec3(0., 0., z),
             velocity: Vec3::default(),
             movement: Vec3::default(),
+            facing: Vec3(0., 0., -z.signum()),
+            pitch: 0.,
             health: 20,
             draw_ticks: 0,
             grounded: true,
@@ -152,6 +156,8 @@ impl Archer {
     fn advance(&mut self, a: Action, other: Option<Block>) {
         self.hurt = self.hurt.saturating_sub(1);
         let (sin, cos) = a.yaw.sin_cos();
+        self.facing = Vec3(-sin, 0., -cos);
+        self.pitch = a.pitch;
         self.sneaking = a.sneak;
         let sprint = a.sprint && a.forward > 0. && !a.draw && !a.sneak;
         let mut acceleration: f32 = if self.grounded { 0.1 } else { 0.02 };

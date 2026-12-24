@@ -3,12 +3,11 @@ from pathlib import Path
 
 import torch
 
-from .policy import Policy
+from .policy import load
 
 
 def export(checkpoint):
-    policy = Policy().eval()
-    policy.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
+    policy = load(checkpoint)
     encoder = policy.encoder
     attention = encoder.self_attn
     with Path("src/policy.bin").open("wb") as file:
@@ -27,6 +26,9 @@ def export(checkpoint):
         ):
             write(layer.weight, layer.bias)
         write(policy.output.weight, policy.output.bias + policy.bias.flatten())
+        file.write(int(policy.local).to_bytes(4, "little"))
+        frames = torch.arange(128).view(1, 4, 32) / 64 - 1
+        write(policy(frames).flatten()[[6, 9, 18, 30, 38]])
 
 
 if __name__ == "__main__":

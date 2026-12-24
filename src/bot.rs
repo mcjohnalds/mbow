@@ -47,6 +47,8 @@ struct Policy {
     contract: Linear<128, 64>,
     norm2: Norm,
     output: Linear<64, 45>,
+    local: u32,
+    reference: [f32; 5],
 }
 
 static POLICY: Policy = unsafe { std::mem::transmute(*include_bytes!("policy.bin")) };
@@ -104,7 +106,7 @@ impl Bot {
 
     pub(super) fn act(&mut self, game: &Duel) -> Action {
         if game.ticks.is_multiple_of(3) {
-            let obs = observe(game, 1);
+            let obs = observe(game, 1, POLICY.local != 0);
             if game.ticks == 0 {
                 self.frames.fill(obs);
             } else {
@@ -137,16 +139,10 @@ impl Bot {
 }
 
 #[test]
-fn checkpoint_300_matches_pytorch() {
+fn exported_policy_matches_pytorch() {
     let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / 64. - 1.));
     let result = POLICY.logits(&frames);
-    for (i, expected) in [
-        (6, 2.7717586),
-        (9, 3.9081962),
-        (18, 5.3454175),
-        (30, 3.5810535),
-        (38, 2.5148475),
-    ] {
+    for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(POLICY.reference) {
         assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
     }
 }

@@ -24,6 +24,25 @@ const canvas=document.querySelector('canvas')!
 const menu=document.querySelector('section')!
 const button=document.querySelector<HTMLButtonElement>('#play')!
 const restart=document.getElementById('restart')!
+const practice=new URLSearchParams(location.search).has('practice')
+const result=document.getElementById('result')!
+const score=document.getElementById('score')!
+const mode=document.querySelector<HTMLAnchorElement>('#mode')!
+const health=document.getElementById('health')!
+const damage=document.getElementById('damage')!
+let wins=0,losses=0,ended=false
+if(practice){
+  mode.href='/'
+  mode.textContent='Duel the trained bot'
+}
+mode.addEventListener('click',e=>e.stopPropagation())
+for(let i=0;i<10;i++) health.append(document.createElement('span'))
+function showHealth(){
+  health.setAttribute('aria-valuenow',String(state[3]))
+  Array.from(health.children).forEach((heart,i)=>{
+    heart.className=state[3]>=2*i+2?'full':state[3]===2*i+1?'half':'empty'
+  })
+}
 const slider=document.querySelector<HTMLInputElement>('#sensitivity')!
 const percent=document.querySelector('output')!
 slider.value=localStorage.getItem('mbow.sensitivity')??slider.defaultValue
@@ -80,9 +99,13 @@ function tone(from:number,to:number,volume:number,length:number){
 }
 
 function reset(){
+  ended=false
+  accumulator=0
+  result.hidden=true
   sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
   sim.snapshot()
   prev.set(state)
+  showHealth()
   yaw=pitch=bob=prevBob=stride=prevStride=drawAge=0
   fov=prevFov=70
   sprintWindow=0
@@ -93,7 +116,7 @@ function reset(){
 document.getElementById('look')!.addEventListener('click',e=>e.stopPropagation())
 menu.addEventListener('click',e=>{
   if(button.disabled) return
-  if(e.target===restart) reset()
+  if(e.target===restart||ended) reset()
   audio??=new AudioContext()
   void audio.resume()
   canvas.requestPointerLock()
@@ -101,6 +124,8 @@ menu.addEventListener('click',e=>{
 document.addEventListener('pointerlockchange',()=>{
   playing=document.pointerLockElement===canvas
   menu.hidden=playing
+  health.hidden=!playing||practice
+  score.hidden=playing||practice||!wins&&!losses
   clock=performance.now()
   if(!playing){
     keys.clear()
@@ -108,8 +133,8 @@ document.addEventListener('pointerlockchange',()=>{
     drawAge=sprintWindow=0
     sim.cancel_draw()
     sim.snapshot()
-    button.textContent='Resume'
-    restart.hidden=false
+    button.textContent=ended?'Rematch':'Resume'
+    restart.hidden=ended
   }
 })
 window.addEventListener('blur',()=>{
@@ -117,7 +142,7 @@ window.addEventListener('blur',()=>{
 })
 window.addEventListener('keydown',e=>{
   if(!playing){
-    if(e.code==='Enter'&&!e.repeat&&e.target!==restart) button.click()
+    if(e.code==='Enter'&&!e.repeat&&e.target!==restart&&e.target!==mode) button.click()
     return
   }
   if(e.code==='Escape') return document.exitPointerLock()
@@ -160,7 +185,7 @@ function tick(){
   if(draw||sneak||!key('KeyW')||key('KeyS')) sprint=false
   else if(key('ControlLeft')) sprint=true
   sim.step(key('KeyW')-key('KeyS'),key('KeyD')-key('KeyA'),yaw,pitch,
-    Number(sprint)+key('Space')*2+Number(draw)*4+sneak*8)
+    Number(sprint)+key('Space')*2+Number(draw)*4+sneak*8+Number(practice)*16)
   sim.snapshot()
   if(prev[11]===0 && state[11]>0) prev.set(state.subarray(8,11),8)
   const distance=Math.hypot(state[0]-prev[0],state[2]-prev[2])
@@ -172,6 +197,27 @@ function tick(){
   fov+=(target-fov)*.5
   if(prev[5]!==state[5]) tone(240,52,.19,.23)
   if(state[11]<prev[11]) tone(135,47,.23,.14)
+  if(state[13]!==prev[13]) tone(360,100,.07,.19)
+  if(state[3]<prev[3]){
+    showHealth()
+    tone(96,33,.36,.22)
+    damage.animate([{opacity:1},{opacity:0}],340)
+  }
+  if(!practice&&(state[3]===0||state[11]===0)){
+    ended=true
+    playing=false
+    if(state[3]===state[11]) result.textContent='Draw'
+    else if(state[3]>0){
+      wins++
+      result.textContent='You win!'
+    }else{
+      losses++
+      result.textContent='You lost'
+    }
+    result.hidden=false
+    score.textContent='You  '+wins+'   /   '+losses+'  Bot'
+    document.exitPointerLock()
+  }
 }
 
 const screenPos=new T.Vector3()
@@ -182,7 +228,7 @@ function frame(now:number){
   clock=now
   if(playing){
     accumulator+=delta
-    while(accumulator>=dt){
+    while(playing&&accumulator>=dt){
       tick()
       accumulator-=dt
     }
@@ -195,7 +241,9 @@ function frame(now:number){
     bot.visible=alive
     renderer.shadowMap.needsUpdate=true
   }
-  pose(now/1000,state[15]>3)
+  if(!practice) bot.rotation.y=Math.atan2(lerp(0)-bot.position.x,lerp(2)-bot.position.z)
+  const speed=Math.hypot(state[8]-prev[8],state[10]-prev[10])
+  pose(now/1000,state[15]>3,lerp(12),lerp(14),speed)
   const phase=T.MathUtils.lerp(prevStride,stride,alpha)
   const amount=T.MathUtils.lerp(prevBob,bob,alpha)
   const sway=Math.sin(phase)*amount
@@ -217,9 +265,9 @@ function frame(now:number){
     a.quaternion.setFromUnitVectors(forward,velocity.fromArray(state,o+3).normalize())
   })
   screenPos.copy(bot.position)
-  screenPos.y+=2.1
+  screenPos.y+=2.1-.3*lerp(14)
   screenPos.project(camera)
-  tag.hidden=!alive||screenPos.z>1||screenPos.z<0
+  tag.hidden=ended||!alive||screenPos.z>1||screenPos.z<0
   tag.style.left=(screenPos.x+1)*50+'%'
   tag.style.top=(1-screenPos.y)*50+'%'
   const label='Bot  '+state[11]+' ♥'

@@ -1,5 +1,9 @@
 use std::ops::{Add, Mul, Sub};
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod bot;
+mod controls;
+
 pub const HZ: u32 = 20;
 
 const RADIUS: f32 = 0.3;
@@ -411,11 +415,13 @@ mod browser {
     use super::*;
     use std::cell::RefCell;
     thread_local! {
+        static BOT: RefCell<bot::Bot> = RefCell::new(bot::Bot::new(1));
         static GAME: RefCell<Duel> = RefCell::new(Duel::default());
         static VIEW: RefCell<[f32; 16+SLOTS*8]> = const { RefCell::new([0.; 16+SLOTS*8]) };
     }
     #[unsafe(no_mangle)]
     pub extern "C" fn reset(seed: u32) {
+        BOT.with_borrow_mut(|b| *b = bot::Bot::new(seed));
         GAME.with_borrow_mut(|g| {
             *g = Duel {
                 rng: Random(seed.max(1)),
@@ -435,7 +441,14 @@ mod browser {
             draw: keys & 4 != 0,
             sneak: keys & 8 != 0,
         };
-        GAME.with_borrow_mut(|g| g.play(action));
+        GAME.with_borrow_mut(|g| {
+            if keys & 16 != 0 {
+                g.play(action);
+            } else {
+                let opponent = BOT.with_borrow_mut(|bot| bot.act(g));
+                g.step([action, opponent]);
+            }
+        });
     }
     #[unsafe(no_mangle)]
     pub extern "C" fn cancel_draw() {
@@ -469,7 +482,11 @@ mod browser {
                         a.velocity.0,
                         a.velocity.1,
                         a.velocity.2,
-                        a.state as f32,
+                        if a.state == 3 && a.owner == 1 {
+                            0.
+                        } else {
+                            a.state as f32
+                        },
                         a.age as f32,
                     ]);
                 }

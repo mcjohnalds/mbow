@@ -10,3 +10,14 @@ button:hover{outline:2px solid white}
 #look{display:flex;align-items:center;gap:.65em;background:#0008;padding:.35em .7em;margin-bottom:.65em}
 input[type=range]{width:min(35vw,12em);margin:0;cursor:pointer;accent-color:white}
 output{width:2.2em;text-align:right}
+#damage{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 35%,#cb1515b0);opacity:0}
+#health{display:flex;position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);gap:3px;filter:drop-shadow(0 3px #1c18238a);pointer-events:none}
+#health span{width:clamp(20px,2vw,32px);aspect-ratio:1;background:#241522;clip-path:polygon(0 11%,11% 11%,11% 0,44% 0,44% 11%,56% 11%,56% 0,89% 0,89% 11%,100% 11%,100% 56%,89% 56%,89% 67%,78% 67%,78% 78%,67% 78%,67% 89%,56% 89%,56% 100%,44% 100%,44% 89%,33% 89%,33% 78%,22% 78%,22% 67%,11% 67%,11% 56%,0 56%)}
+#health span:before{content:"";display:block;width:100%;height:100%;clip-path:inherit;transform:scale(.78);background:#59404c}
+#health .full:before,#health .half:before{background:linear-gradient(#ffceae,#ffceae) 26% 25%/14% 16% no-repeat,linear-gradient(#ff5353 50%,#d52136 50%)}
+#health .half:before{box-shadow:inset clamp(-16px,-1vw,-10px) 0 #59404c}
+#health[hidden]{display:none}
+#mode{color:#fcf4cf;margin-top:.65em;font-size:.95em;text-underline-offset:3px}
+#result{font-size:clamp(42px,6vw,88px);text-shadow:4px 4px #241827}
+#score{margin:.1em 0 .9em;font-size:1.35em;color:#ffe890;white-space:pre}
+section:has(#result:not([hidden])){justify-content:center;background:#15132772;padding:0}

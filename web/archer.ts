@@ -65,11 +65,12 @@ export function archer() {
   ],'r','d')
   chest.position.y=24
   model.add(head,chest)
-  const arms:T.Group[]=[]
+  const arms:T.Group[]=[],legs:T.Group[]=[]
   for(const side of [-1,1]){
     const pants=['nnnn','pPpp','pppp','ppPp','pppp','pPpp','pppp','ppnp','nnnn','rrrd','rllr','llll']
     const leg=part(pants,4,pants,pants,'n','g')
     leg.position.set(side*2,12,0)
+    legs.push(leg)
     const sleeve=['rRRr','RRRR','RRRr','rrrr','llll','rrrr','rRrr','rrrr','dddd','tsss','sSSs','tsss']
     const arm=part(sleeve,4,sleeve,sleeve,'R','t')
     arm.position.set(side*6,24,0)
@@ -81,17 +82,39 @@ export function archer() {
   weapon.position.set(0,-10.5,2.25)
   weapon.rotation.set(.42,-.55,.46,'YXZ')
   arms[0].add(weapon)
+  const drawn=[1,2,3].map(stage=>{
+    const bow=bowModel(stage)
+    bow.scale.setScalar(.72)
+    bow.position.set(-3,22,11)
+    bow.rotation.y=Math.PI/2
+    model.add(bow)
+    return bow
+  })
   model.scale.setScalar(1.84/32)
   const material=new T.MeshLambertMaterial({vertexColors:true})
   model.traverse(child=>{
     if(child instanceof T.Mesh) child.material=material
   })
-  function pose(time:number,hurt:boolean){
+  function pose(time:number,hurt:boolean,draw:number,sneak:number,speed:number){
     material.emissive.setRGB(hurt?.58:0,0,0)
     const swing=.05*Math.sin(time*1.34)
     const tilt=.055+.045*Math.cos(time*1.8)
-    arms[0].rotation.set(-.28+swing,0,-tilt)
-    arms[1].rotation.set(-swing,0,tilt)
+    const step=Math.sin(time*12)*Math.min(.72,speed*5)
+    const raise=Math.min(1,draw*10)
+    const stage=draw===0?0:draw<.65?1:draw<.9?2:3
+    weapon.visible=stage===0
+    head.position.y=32-5*sneak
+    chest.position.y=24-5*sneak
+    for(const [i,bow] of drawn.entries()){
+      bow.visible=stage===i+1
+      bow.position.y=22-5*sneak
+    }
+    for(const [i,arm] of arms.entries()){
+      arm.position.y=chest.position.y
+      legs[i].rotation.x=(i===0?step:-step)+sneak*.8
+    }
+    arms[0].rotation.set(T.MathUtils.lerp(-.28+swing,-1.4,raise),.26*raise,-tilt,'YXZ')
+    arms[1].rotation.set(T.MathUtils.lerp(-swing,-1.53,raise),-(.65+.67*draw)*raise,tilt,'YXZ')
   }
   return {model,pose}
 }

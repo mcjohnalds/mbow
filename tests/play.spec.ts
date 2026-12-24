@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('mouse sensitivity scales turns and persists across reloads', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?practice')
   const slider=page.getByRole('slider',{name:'Mouse sensitivity'})
   const turn=(movementX:number)=>page.evaluate(x=>{
     window.dispatchEvent(new MouseEvent('mousemove',{movementX:x}))
@@ -25,7 +25,7 @@ test('mouse sensitivity scales turns and persists across reloads', async ({ page
 })
 
 test('fire charged arrows, respawn, move, reset, and pause', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?practice')
   await page.getByRole('button', {name:'Click to play'}).click()
   const menu=page.locator('#menu')
   const tag=page.locator('#name')
@@ -59,4 +59,23 @@ test('fire charged arrows, respawn, move, reset, and pause', async ({ page }) =>
   await page.getByRole('button',{name:'Restart'}).click()
   await expect(menu).toBeHidden()
   await expect.poll(()=>tag.evaluate(el=>el.style.left)).toBe(origin)
+})
+
+test('trained archer attacks, wins, and resets for a rematch', async ({ page }) => {
+  await page.addInitScript(()=>{
+    Object.defineProperty(crypto,'getRandomValues',{value:(array:Uint32Array)=>array.fill(1)})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'Click to play'}).click()
+  const health=page.getByRole('meter')
+  await expect(health).toHaveAttribute('aria-valuenow','20')
+  await expect(page.locator('#name')).not.toHaveCSS('left','480px')
+  await expect(health).not.toHaveAttribute('aria-valuenow','20')
+  await expect(page.getByText('You lost')).toBeVisible({timeout:18000})
+  await expect(page.locator('#score')).toHaveText('You 0 / 1 Bot')
+  await page.getByRole('button',{name:'Rematch'}).click()
+  await expect(health).toHaveAttribute('aria-valuenow','20')
+  await expect(page.locator('#menu')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button',{name:'Resume'})).toBeVisible()
 })

@@ -20,9 +20,14 @@ image = (
     image=image, gpu=["L4", "A10G"], cpu=3, memory=8192, volumes={"/runs": volume}, timeout=1800
 )
 def train(name: str, updates: int, groups: int, seed: int):
+    import torch
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
     from training.train import train as run
 
-    run(Path("/runs") / name, updates, groups, seed, "cuda", volume.commit)
+    torch.set_float32_matmul_precision("high")
+    with sdpa_kernel(SDPBackend.MATH):
+        run(Path("/runs") / name, updates, groups, seed, "cuda", volume.commit)
 
 
 @app.local_entrypoint()

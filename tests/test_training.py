@@ -7,7 +7,7 @@ from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
 from training.policy import Policy
-from training.train import GROUP, advantages, optimize, rollout, sample
+from training.train import GROUP, advantages, make_rollout, optimize, sample
 
 
 class TrainingTest(unittest.TestCase):
@@ -39,7 +39,8 @@ class TrainingTest(unittest.TestCase):
         policy = Policy().eval()
         opponent = copy.deepcopy(policy)
         before = policy.output.weight.detach().clone()
-        data, stats = rollout(policy, opponent, np.arange(1, 9).repeat(GROUP), 1, GROUP)
+        play = make_rollout(policy, opponent, GROUP)
+        data, stats = play(np.arange(1, 9).repeat(GROUP), 1)
         self.assertEqual(stats["wins"] + stats["losses"] + stats["draws"], 64)
         self.assertTrue((data["frames"][:, -1, [6, 17]] > 0).all())
         self.assertTrue(data["mask"][:, 3].any())

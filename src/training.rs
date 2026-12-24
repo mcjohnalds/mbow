@@ -1,4 +1,5 @@
 use super::{controls::*, *};
+use rayon::prelude::*;
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn create_batch(seeds: *const u32, n: usize) -> *mut Vec<Duel> {
@@ -29,18 +30,23 @@ unsafe extern "C" fn step_batch(
     let out = unsafe { std::slice::from_raw_parts_mut(out, n * 2) };
     let decisions =
         (!decisions.is_null()).then(|| unsafe { std::slice::from_raw_parts(decisions, n * 2) });
-    for (i, game) in games.iter_mut().enumerate() {
-        if let Some(input) = decisions.filter(|_| !game.finished()) {
-            let pair = [input[i], input[n + i]];
-            let mut actions = [decode(game, 0, pair[0]), decode(game, 1, pair[1])];
-            game.step(actions);
-            for side in 0..2 {
-                actions[side].draw = pair[side][2] != 2;
+    let (first, second) = out.split_at_mut(n);
+    (games, first, second)
+        .into_par_iter()
+        .with_min_len(32)
+        .enumerate()
+        .for_each(|(i, (game, left, right))| {
+            if let Some(input) = decisions.filter(|_| !game.finished()) {
+                let pair = [input[i], input[n + i]];
+                let mut actions = [decode(game, 0, pair[0]), decode(game, 1, pair[1])];
+                game.step(actions);
+                for side in 0..2 {
+                    actions[side].draw = pair[side][2] != 2;
+                }
+                game.step(actions);
+                game.step(actions);
             }
-            game.step(actions);
-            game.step(actions);
-        }
-        out[i] = observe(game, 0);
-        out[n + i] = observe(game, 1);
-    }
+            *left = observe(game, 0);
+            *right = observe(game, 1);
+        });
 }

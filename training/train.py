@@ -3,11 +3,13 @@ import json
 import random
 import time
 from collections import deque
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import torch
 from tensordict import TensorDict
+from tensordict.nn import CudaGraphModule
 from torchrl.objectives.llm import GRPOLoss
 
 from .arena import Arena
@@ -37,29 +39,38 @@ def archer(frames, strafe):
     return actions
 
 
+def make_rollout(policy, opponent, group_size=1):
+    def decide(frames, other):
+        logits = policy(frames)
+        action = sample(logits)
+        if isinstance(opponent, Policy):
+            rival = sample(opponent(other), group_size)
+        else:
+            rival = archer(other, opponent == "strafe")
+        logp = logits.log_softmax(-1).gather(-1, action.unsqueeze(-1)).squeeze(-1)
+        return action, rival, logp
+
+    if policy.bias.is_cuda and group_size > 1:
+        decide = CudaGraphModule(decide)
+    return partial(rollout, decide, policy.bias.device, group_size)
+
+
 @torch.no_grad()
-def rollout(policy, opponent, seeds, side, group_size=1, steps=STEPS):
-    device = policy.bias.device
+def rollout(decide, device, group_size, seeds, side, steps=STEPS):
     records = []
     with Arena(seeds) as arena:
         obs = arena.step()
         history = obs.to(device).unsqueeze(2).expand(-1, -1, HISTORY, -1)
+        alive = (obs[:, :, 6] > 0).all(0)
         for _ in range(steps):
             frames = history[side]
-            logits = policy(frames)
-            action = sample(logits)
-            other = history[1 - side]
-            if isinstance(opponent, Policy):
-                rival = sample(opponent(other), group_size)
-            else:
-                rival = archer(other, opponent == "strafe")
+            action, rival, logp = decide(frames, history[1 - side])
             pair = torch.stack([action, rival] if side == 0 else [rival, action])
-            alive = (obs[:, :, 6] > 0).all(0)
             if group_size > 1:
-                logp = logits.log_softmax(-1).gather(-1, action.unsqueeze(-1)).squeeze(-1)
                 records.append((frames, action, logp, alive))
             obs = arena.step(pair.byte())
-            if not (obs[:, :, 6] > 0).all(0).any():
+            alive = (obs[:, :, 6] > 0).all(0)
+            if not alive.any():
                 break
             history = torch.cat([history[:, :, 1:], obs.to(device).unsqueeze(2)], dim=2)
 
@@ -110,9 +121,9 @@ def optimize(objective, optimizer, data):
 def evaluate(policy, opponents, count=128, seed=700001):
     results = {}
     for label, opponent in opponents.items():
-        scores = [
-            rollout(policy, opponent, np.arange(seed, seed + count), side) for side in range(2)
-        ]
+        play = make_rollout(policy, opponent)
+        seeds = np.arange(seed, seed + count)
+        scores = [play(seeds, side) for side in range(2)]
         results[label] = {key: sum(s[key] for s in scores) for key in ("wins", "losses", "draws")}
     return results
 
@@ -122,16 +133,19 @@ def train(path: Path, updates, groups, seed, device, commit=lambda: None):
     torch.manual_seed(seed)
     rng = random.Random(seed)
     policy = Policy().to(device).eval()
+    opponent = copy.deepcopy(policy)
+    play = make_rollout(policy, opponent, GROUP)
     initial = copy.deepcopy(policy)
     pool = deque([initial], maxlen=6)
     objective = GRPOLoss(policy, entropy_coeff=0.003, masking_strategy="generic")
     objective.set_keys(action="actions", sample_log_prob="old")
-    optimizer = torch.optim.AdamW(policy.parameters(), lr=0.0006)
+    optimizer = torch.optim.AdamW(policy.parameters(), lr=0.0006, fused=policy.bias.is_cuda)
     path.mkdir(parents=True, exist_ok=False)
     start = time.monotonic()
     for update in range(1, updates + 1):
         seeds = np.array([rng.randrange(1, 2**32) for _ in range(groups)], dtype=np.uint32)
-        data, stats = rollout(policy, rng.choice(pool), seeds.repeat(GROUP), update % 2, GROUP)
+        opponent.load_state_dict(rng.choice(pool).state_dict())
+        data, stats = play(seeds.repeat(GROUP), update % 2)
         entropy = optimize(objective, optimizer, data)
         if update % 10 == 0:
             pool.append(copy.deepcopy(policy))

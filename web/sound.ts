@@ -1,17 +1,40 @@
-let audio:AudioContext
+import grove from './sounds/grove.mp3'
+import ridge from './sounds/ridge.mp3'
+
+const audio=new AudioContext()
 const sounds=new Map<string,AudioBuffer>()
 const strides=[0,0]
 
+async function load(url:string){
+  const response=await fetch(url)
+  return audio.decodeAudioData(await response.arrayBuffer())
+}
+
+async function loop(url:string,volume:number){
+  const buffer=await load(url)
+  const source=audio.createBufferSource()
+  source.buffer=buffer
+  source.loop=true
+  const gain=audio.createGain()
+  gain.gain.setValueAtTime(0,audio.currentTime)
+  gain.gain.linearRampToValueAtTime(volume,audio.currentTime+1)
+  source.connect(gain).connect(audio.destination)
+  source.start()
+}
+
 export function startAudio(){
-  if(!audio){
-    audio=new AudioContext()
-    const files=import.meta.glob<string>('./sounds/*.wav',{eager:true,query:'?url',import:'default'})
-    for(const [file,url] of Object.entries(files)){
-      fetch(url).then(r=>r.arrayBuffer()).then(data=>audio.decodeAudioData(data))
-        .then(buffer=>sounds.set(file,buffer)).catch(console.warn)
-    }
+  const files=import.meta.glob<string>('./sounds/*.wav',{eager:true,query:'?url',import:'default'})
+  for(const [file,url] of Object.entries(files)){
+    load(url).then(buffer=>sounds.set(file,buffer)).catch(console.warn)
   }
-  void audio.resume()
+  loop(grove,.022).catch(console.warn)
+  loop(ridge,.11).catch(console.warn)
+  function resume(){
+    if(!document.hidden&&audio.state!=='running') void audio.resume()
+  }
+  for(const event of ['pointerdown','click','keydown']) window.addEventListener(event,resume)
+  document.addEventListener('visibilitychange',()=>document.hidden?audio.suspend():resume())
+  if(document.hidden) void audio.suspend()
 }
 
 export function resetSteps(){
@@ -36,7 +59,7 @@ export function soundTick(state:Float32Array,prev:Float32Array,yaw:number){
       pan.pan.value=(x*Math.cos(yaw)-z*Math.sin(yaw))/Math.max(1,distance)
       gain.connect(pan).connect(audio.destination)
     }else gain.connect(audio.destination)
-    source.start()
+    source.start(name==='win'?audio.currentTime+.15:0)
   }
 
   for(const i of [0,1]){
@@ -55,7 +78,10 @@ export function soundTick(state:Float32Array,prev:Float32Array,yaw:number){
     }
   }
   if(state[3]<prev[3]) play('hurt',.55,.9+Math.random()*.2)
-  if(state[11]<prev[11]) play('confirm',.46,1)
+  if(state[11]<prev[11]){
+    play('confirm',.46,1)
+    if(state[11]===0&&state[3]>0) play('win',.65,1)
+  }
 
   for(let o=16;o<state.length;o+=8){
     if(state[o+6]===2&&prev[o+6]!==2) play('hit',.46,1.2/(.9+Math.random()*.2),o)

@@ -16,6 +16,7 @@ interface Simulation {
   snapshot_len():number
 }
 
+startAudio()
 const {instance}=await WebAssembly.instantiateStreaming(fetch('/mbow.wasm',{cache:'no-store'}))
 const sim=instance.exports as unknown as Simulation
 const dt=1/sim.tick_rate()
@@ -25,7 +26,7 @@ const canvas=document.querySelector('canvas')!
 const menu=document.querySelector('section')!
 const home=document.getElementById('home')!
 const controls=document.getElementById('controls')!
-const options=document.getElementById('options')!
+const options=document.querySelector<HTMLButtonElement>('#options')!
 const back=document.getElementById('back')!
 const button=document.querySelector<HTMLButtonElement>('#play')!
 const paused=document.getElementById('paused')!
@@ -110,10 +111,7 @@ function showControls(open:boolean){
 }
 options.addEventListener('click',()=>showControls(true))
 back.addEventListener('click',()=>showControls(false))
-button.addEventListener('click',()=>{
-  startAudio()
-  canvas.requestPointerLock()
-})
+button.addEventListener('click',()=>canvas.requestPointerLock())
 document.addEventListener('pointerlockchange',()=>{
   playing=document.pointerLockElement===canvas
   menu.hidden=playing
@@ -281,3 +279,4 @@ reset()
 frame(clock)
 button.textContent='Play'
 button.disabled=false
+options.disabled=false

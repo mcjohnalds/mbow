@@ -11,7 +11,7 @@ fn main() {
     for _ in 0..steps {
         let aim = Action {
             draw: duel.ticks % (HZ + 1) < HZ,
-            pitch: -0.025,
+            pitch: 0.05,
             ..Action::default()
         };
         duel.step([aim, Action::default()]);

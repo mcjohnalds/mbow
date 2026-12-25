@@ -23,7 +23,7 @@ fn idle_bot_and_release_threshold() {
     run(&mut g, Action { draw: true, ..IDLE }, 2);
     run(&mut g, IDLE, 120);
     assert_eq!(g.players[0].shots, 0);
-    assert_eq!(g.players[1].pos, Vec3(0., 0., -6.));
+    assert_eq!(g.players[1].pos, Vec3(0., 0., -SPAWN_Z));
     assert_eq!(g.players[1].shots, 0);
 }
 
@@ -33,7 +33,14 @@ fn charged_hits_end_round() {
     for _ in 0..4 {
         let hp = g.players[1].health;
         run(&mut g, Action { draw: true, ..IDLE }, HZ);
-        run(&mut g, IDLE, 20);
+        run(
+            &mut g,
+            Action {
+                pitch: 0.05,
+                ..IDLE
+            },
+            20,
+        );
         assert!((hp.saturating_sub(10)..=hp.saturating_sub(6)).contains(&g.players[1].health));
         if g.finished() {
             break;
@@ -50,7 +57,7 @@ fn charged_hits_end_round() {
 fn movement_and_draw_continue_through_respawn() {
     let mut g = Duel::default();
     g.players[1].health = 0;
-    g.players[0].pos = Vec3(-0.7, 0., -6.);
+    g.players[0].pos = Vec3(-0.7, 0., -SPAWN_Z);
     g.arrows[0].state = 3;
     let action = Action {
         right: 1.,
@@ -64,7 +71,7 @@ fn movement_and_draw_continue_through_respawn() {
     assert!(g.players[0].pos.0 > 0.);
     g.play(action);
     assert_eq!(g.players[1].health, 20);
-    assert_eq!(g.players[1].pos.2, 6.);
+    assert_eq!(g.players[1].pos.2, SPAWN_Z);
     assert_eq!(g.arrows[0].state, 0);
     assert_eq!(g.players[0].draw_ticks, DRAW_TICKS);
     g.play(IDLE);
@@ -129,6 +136,7 @@ fn both_slots_can_shoot() {
         IDLE,
         Action {
             yaw: std::f32::consts::PI,
+            pitch: 0.05,
             ..IDLE
         },
     ]);
@@ -201,7 +209,7 @@ fn diagonal_draw_preserves_each_axis() {
     );
     let pos = g.players[0].pos;
     assert!((pos.0 - 0.0196).abs() < 1e-6);
-    assert!((6. - pos.2 - 0.0196).abs() < 1e-6);
+    assert!((SPAWN_Z - pos.2 - 0.0196).abs() < 1e-6);
 }
 
 #[test]

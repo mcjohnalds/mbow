@@ -13,6 +13,7 @@ const SLOTS: usize = 64;
 const DRAW_TICKS: u32 = 20;
 pub const WIDTH: f32 = 12.0;
 pub const DEPTH: f32 = 16.0;
+const SPAWN_Z: f32 = DEPTH - 2.;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 #[repr(C)]
@@ -317,7 +318,7 @@ pub struct Duel {
 impl Default for Duel {
     fn default() -> Self {
         Self {
-            players: [Archer::spawn(6.), Archer::spawn(-6.)],
+            players: [Archer::spawn(SPAWN_Z), Archer::spawn(-SPAWN_Z)],
             arrows: [Arrow::default(); SLOTS],
             ticks: 0,
             respawn_ticks: 0,
@@ -343,9 +344,9 @@ impl Duel {
         if self.players[1].health == 0 {
             self.respawn_ticks += 1;
             if self.respawn_ticks == HZ {
-                let mut bot = Archer::spawn(-6.);
+                let mut bot = Archer::spawn(-SPAWN_Z);
                 if bot.bounds().touches(self.players[0].pos) {
-                    bot = Archer::spawn(6.);
+                    bot = Archer::spawn(SPAWN_Z);
                 }
                 self.players[1] = bot;
                 self.respawn_ticks = 0;

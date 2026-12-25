@@ -32,8 +32,9 @@ class TrainingTest(unittest.TestCase):
     def test_both_sides_can_win_and_terminal_games_freeze(self):
         with Arena([11, 11, 12, 12]) as arena:
             obs = arena.step()
+            torch.testing.assert_close(obs[:, :, 0] * 16, torch.full((2, 4), 28.0))
             for _ in range(40):
-                actions = torch.tensor([4, 0, 2, 3, 3], dtype=torch.uint8).repeat(2, 4, 1)
+                actions = torch.tensor([4, 0, 2, 3, 4], dtype=torch.uint8).repeat(2, 4, 1)
                 for side in range(2):
                     actions[side, side::2, 2] = obs[side, side::2, 7] == 1
                 obs = arena.step(actions)

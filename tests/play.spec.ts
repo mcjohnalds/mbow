@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(()=>{
+    Object.defineProperty(crypto,'getRandomValues',{value:(array:Uint32Array)=>array.fill(1)})
+  })
+})
+
 test('mouse sensitivity scales turns and persists across reloads', async ({ page }) => {
   await page.goto('/?practice')
   const slider=page.getByRole('slider',{name:'Mouse sensitivity'})
@@ -31,6 +37,7 @@ test('fire charged arrows, respawn, move, reset, and pause', async ({ page }) =>
   const tag=page.locator('#name')
   await expect(menu).toBeHidden()
   const origin = await tag.evaluate(el=>el.style.left)
+  await page.evaluate(()=>window.dispatchEvent(new MouseEvent('mousemove',{movementY:-19})))
   let health=20
   for(let i=0;i<4 && health>0;i++){
     await page.mouse.down({button:'right'})
@@ -62,9 +69,6 @@ test('fire charged arrows, respawn, move, reset, and pause', async ({ page }) =>
 })
 
 test('trained archer attacks, wins, and resets for a rematch', async ({ page }) => {
-  await page.addInitScript(()=>{
-    Object.defineProperty(crypto,'getRandomValues',{value:(array:Uint32Array)=>array.fill(1)})
-  })
   await page.goto('/')
   await page.getByRole('button',{name:'Click to play'}).click()
   const health=page.getByRole('meter')

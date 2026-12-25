@@ -5,7 +5,7 @@
     "test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test && playwright test",
     "wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --lib --target wasm32-unknown-unknown && mkdir -p public && cp target/wasm32-unknown-unknown/release/mbow.wasm public/",
     "dev": "npm run wasm && vite",
-    "build": "npm run wasm && tsc --noEmit && vite build"
+    "build": "npm run wasm && tsc --noEmit && vite build --base=./"
   },
   "type": "module",
   "dependencies": {

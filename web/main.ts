@@ -17,7 +17,7 @@ interface Simulation {
 }
 
 startAudio()
-const {instance}=await WebAssembly.instantiateStreaming(fetch('/mbow.wasm',{cache:'no-store'}))
+const {instance}=await WebAssembly.instantiateStreaming(fetch('./mbow.wasm',{cache:'no-store'}))
 const sim=instance.exports as unknown as Simulation
 const dt=1/sim.tick_rate()
 const state=new Float32Array(sim.memory.buffer,sim.snapshot(),sim.snapshot_len())

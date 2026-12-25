@@ -17,7 +17,6 @@ output{width:2.2em;text-align:right}
 #health .full:before,#health .half:before{background:linear-gradient(#ffceae,#ffceae) 26% 25%/14% 16% no-repeat,linear-gradient(#ff5353 50%,#d52136 50%)}
 #health .half:before{box-shadow:inset clamp(-16px,-1vw,-10px) 0 #59404c}
 #health[hidden]{display:none}
-#mode{color:#fcf4cf;margin-top:.65em;font-size:.95em;text-underline-offset:3px}
 #result{font-size:clamp(42px,6vw,88px);text-shadow:4px 4px #241827}
 #score{margin:.1em 0 .9em;font-size:1.35em;color:#ffe890;white-space:pre}
 section:has(#result:not([hidden])){justify-content:center;background:#15132772;padding:0}

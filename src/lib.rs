@@ -154,7 +154,7 @@ impl Archer {
             max: self.pos + Vec3(r, if self.sneaking { 1.5 } else { HEIGHT }, r),
         }
     }
-    fn advance(&mut self, a: Action, other: Option<Block>) {
+    fn advance(&mut self, a: Action, other: Block) {
         self.hurt = self.hurt.saturating_sub(1);
         let (sin, cos) = a.yaw.sin_cos();
         self.facing = Vec3(-sin, 0., -cos);
@@ -194,13 +194,13 @@ impl Archer {
         let p = &mut self.pos;
         let start = *p;
         p.0 = (p.0 + v.0).clamp(-WIDTH + RADIUS, WIDTH - RADIUS);
-        if other.is_some_and(|b| b.touches(*p) && !b.touches(start)) {
+        if other.touches(*p) && !other.touches(start) {
             p.0 = start.0;
             v.0 = 0.;
         }
         let prev = *p;
         p.2 = (p.2 + v.2).clamp(-DEPTH + RADIUS, DEPTH - RADIUS);
-        if other.is_some_and(|b| b.touches(*p) && !b.touches(prev)) {
+        if other.touches(*p) && !other.touches(prev) {
             p.2 = prev.2;
             v.2 = 0.;
         }
@@ -310,7 +310,6 @@ pub struct Duel {
     pub players: [Archer; 2],
     pub arrows: [Arrow; SLOTS],
     pub ticks: u32,
-    respawn_ticks: u32,
     next: usize,
     rng: Random,
 }
@@ -321,7 +320,6 @@ impl Default for Duel {
             players: [Archer::spawn(SPAWN_Z), Archer::spawn(-SPAWN_Z)],
             arrows: [Arrow::default(); SLOTS],
             ticks: 0,
-            respawn_ticks: 0,
             next: 0,
             rng: Random(0x5134bb79),
         }
@@ -337,41 +335,13 @@ impl Duel {
         if self.finished() {
             return;
         }
-        self.advance(actions);
-    }
-
-    pub fn play(&mut self, action: Action) {
-        if self.players[1].health == 0 {
-            self.respawn_ticks += 1;
-            if self.respawn_ticks == HZ {
-                let mut bot = Archer::spawn(-SPAWN_Z);
-                if bot.bounds().touches(self.players[0].pos) {
-                    bot = Archer::spawn(SPAWN_Z);
-                }
-                self.players[1] = bot;
-                self.respawn_ticks = 0;
-                for arrow in &mut self.arrows {
-                    if arrow.state == 3 && arrow.owner == 0 {
-                        arrow.state = 0;
-                    }
-                }
-            }
-        }
-        self.advance([action, Action::default()]);
-    }
-
-    fn advance(&mut self, actions: [Action; 2]) {
         self.ticks += 1;
         for (i, a) in actions.into_iter().enumerate() {
-            if self.players[i].health == 0 {
-                continue;
-            }
-            let opponent = &self.players[1 - i];
-            let other = (opponent.health > 0).then(|| opponent.bounds());
             if let Some(arrow) = self.players[i].shoot(a, i, &mut self.rng) {
                 self.arrows[self.next] = arrow;
                 self.next = (self.next + 1) % SLOTS;
             }
+            let other = self.players[1 - i].bounds();
             self.players[i].advance(a, other);
         }
         for arrow in &mut self.arrows {
@@ -449,12 +419,8 @@ mod browser {
             sneak: keys & 8 != 0,
         };
         GAME.with_borrow_mut(|g| {
-            if keys & 16 != 0 {
-                g.play(action);
-            } else {
-                let opponent = BOT.with_borrow_mut(|bot| bot.act(g));
-                g.step([action, opponent]);
-            }
+            let opponent = BOT.with_borrow_mut(|bot| bot.act(g));
+            g.step([action, opponent]);
         });
     }
     #[unsafe(no_mangle)]

@@ -23,19 +23,11 @@ const prev=state.slice()
 const canvas=document.querySelector('canvas')!
 const menu=document.querySelector('section')!
 const button=document.querySelector<HTMLButtonElement>('#play')!
-const restart=document.getElementById('restart')!
-const practice=new URLSearchParams(location.search).has('practice')
 const result=document.getElementById('result')!
 const score=document.getElementById('score')!
-const mode=document.querySelector<HTMLAnchorElement>('#mode')!
 const health=document.getElementById('health')!
 const damage=document.getElementById('damage')!
 let wins=0,losses=0,ended=false
-if(practice){
-  mode.href='/'
-  mode.textContent='Duel the trained bot'
-}
-mode.addEventListener('click',e=>e.stopPropagation())
 for(let i=0;i<10;i++) health.append(document.createElement('span'))
 function showHealth(){
   health.setAttribute('aria-valuenow',String(state[3]))
@@ -114,9 +106,9 @@ function reset(){
 }
 
 document.getElementById('look')!.addEventListener('click',e=>e.stopPropagation())
-menu.addEventListener('click',e=>{
+menu.addEventListener('click',()=>{
   if(button.disabled) return
-  if(e.target===restart||ended) reset()
+  if(ended) reset()
   audio??=new AudioContext()
   void audio.resume()
   canvas.requestPointerLock()
@@ -124,8 +116,8 @@ menu.addEventListener('click',e=>{
 document.addEventListener('pointerlockchange',()=>{
   playing=document.pointerLockElement===canvas
   menu.hidden=playing
-  health.hidden=!playing||practice
-  score.hidden=playing||practice||!wins&&!losses
+  health.hidden=!playing
+  score.hidden=playing||!wins&&!losses
   clock=performance.now()
   if(!playing){
     keys.clear()
@@ -134,7 +126,6 @@ document.addEventListener('pointerlockchange',()=>{
     sim.cancel_draw()
     sim.snapshot()
     button.textContent=ended?'Rematch':'Resume'
-    restart.hidden=ended
   }
 })
 window.addEventListener('blur',()=>{
@@ -142,7 +133,7 @@ window.addEventListener('blur',()=>{
 })
 window.addEventListener('keydown',e=>{
   if(!playing){
-    if(e.code==='Enter'&&!e.repeat&&e.target!==restart&&e.target!==mode) button.click()
+    if(e.code==='Enter'&&!e.repeat) button.click()
     return
   }
   if(e.code==='Escape') return document.exitPointerLock()
@@ -185,9 +176,8 @@ function tick(){
   if(draw||sneak||!key('KeyW')||key('KeyS')) sprint=false
   else if(key('ControlLeft')) sprint=true
   sim.step(key('KeyW')-key('KeyS'),key('KeyD')-key('KeyA'),yaw,pitch,
-    Number(sprint)+key('Space')*2+Number(draw)*4+sneak*8+Number(practice)*16)
+    Number(sprint)+key('Space')*2+Number(draw)*4+sneak*8)
   sim.snapshot()
-  if(prev[11]===0 && state[11]>0) prev.set(state.subarray(8,11),8)
   const distance=Math.hypot(state[0]-prev[0],state[2]-prev[2])
   stride+=distance*.6*Math.PI
   const amplitude=state[1]===0?Math.min(.1,distance):0
@@ -203,7 +193,7 @@ function tick(){
     tone(96,33,.36,.22)
     damage.animate([{opacity:1},{opacity:0}],340)
   }
-  if(!practice&&(state[3]===0||state[11]===0)){
+  if(state[3]===0||state[11]===0){
     ended=true
     playing=false
     if(state[3]===state[11]) result.textContent='Draw'
@@ -241,7 +231,7 @@ function frame(now:number){
     bot.visible=alive
     renderer.shadowMap.needsUpdate=true
   }
-  if(!practice) bot.rotation.y=Math.atan2(lerp(0)-bot.position.x,lerp(2)-bot.position.z)
+  bot.rotation.y=Math.atan2(lerp(0)-bot.position.x,lerp(2)-bot.position.z)
   const speed=Math.hypot(state[8]-prev[8],state[10]-prev[10])
   pose(now/1000,state[15]>3,lerp(12),lerp(14),speed)
   const phase=T.MathUtils.lerp(prevStride,stride,alpha)

@@ -18,13 +18,11 @@ fn run(g: &mut Duel, a: Action, ticks: u32) {
 }
 
 #[test]
-fn idle_bot_and_release_threshold() {
+fn short_draw_does_not_fire() {
     let mut g = Duel::default();
     run(&mut g, Action { draw: true, ..IDLE }, 2);
     run(&mut g, IDLE, 120);
     assert_eq!(g.players[0].shots, 0);
-    assert_eq!(g.players[1].pos, Vec3(0., 0., -SPAWN_Z));
-    assert_eq!(g.players[1].shots, 0);
 }
 
 #[test]
@@ -51,31 +49,6 @@ fn charged_hits_end_round() {
     let ticks = g.ticks;
     run(&mut g, IDLE, 30);
     assert_eq!(ticks, g.ticks);
-}
-
-#[test]
-fn movement_and_draw_continue_through_respawn() {
-    let mut g = Duel::default();
-    g.players[1].health = 0;
-    g.players[0].pos = Vec3(-0.7, 0., -SPAWN_Z);
-    g.arrows[0].state = 3;
-    let action = Action {
-        right: 1.,
-        draw: true,
-        ..IDLE
-    };
-    for _ in 1..HZ {
-        g.play(action);
-    }
-    assert_eq!(g.players[1].health, 0);
-    assert!(g.players[0].pos.0 > 0.);
-    g.play(action);
-    assert_eq!(g.players[1].health, 20);
-    assert_eq!(g.players[1].pos.2, SPAWN_Z);
-    assert_eq!(g.arrows[0].state, 0);
-    assert_eq!(g.players[0].draw_ticks, DRAW_TICKS);
-    g.play(IDLE);
-    assert!(g.arrows[0].critical);
 }
 
 #[test]

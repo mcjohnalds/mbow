@@ -11,6 +11,10 @@ function material(type: Surface) {
   if (materials.has(type)) return materials.get(type)!
   const random = generator(8817)
   const mat = new T.MeshLambertMaterial({ vertexColors: true })
+  if (type === 'leaves') {
+    mat.alphaTest = .55
+    mat.side = T.DoubleSide
+  }
   if (type !== 'plain') {
     const n = 16
     const data = new Uint8Array(n * n * 4)
@@ -23,7 +27,8 @@ function material(type: Surface) {
       if (type === 'bark') value = .4 + .45*grains[x] + .15*v
       if (type === 'grass') value = v < .1 ? .64 : v > .92 ? 1 : .78+.09*v
       if (type === 'leaves') value = v < .21 ? .4 : v > .83 ? 1 : .55+.31*v
-      data.set([value*255,value*255,value*255,255],i*4)
+      const alpha = type === 'leaves' && random() < .4 ? 0 : 255
+      data.set([value*255,value*255,value*255,alpha],i*4)
     }
     const tex = new T.DataTexture(data,n,n)
     tex.wrapS = tex.wrapT = T.RepeatWrapping
@@ -97,16 +102,24 @@ export class Grid {
 
   build(shadows=true) {
     const blocks = new Blocks()
-    const open = (x:number,y:number,z:number) => !this.cells.has(`${x},${y},${z}`)
     for(const {x,y,z,color,type} of this.cells.values()) {
-      let visible = 0
-      if(open(x,y+1,z)) visible |= 1
-      if(open(x,y,z+1)) visible |= 2
-      if(open(x,y,z-1)) visible |= 4
-      if(open(x-1,y,z)) visible |= 8
-      if(open(x+1,y,z)) visible |= 16
-      if(open(x,y-1,z)) visible |= 32
+      let visible = 0, inner = 0
+      const face = (nx:number,ny:number,nz:number,bit:number) => {
+        const neighbor = this.cells.get(`${nx},${ny},${nz}`)
+        if (!neighbor) visible |= bit
+        else if (neighbor.type==='leaves') {
+          if(type!=='leaves') visible |= bit
+          else if(nx>x || ny>y || nz>z) inner |= bit
+        }
+      }
+      face(x,y+1,z,1)
+      face(x,y,z+1,2)
+      face(x,y,z-1,4)
+      face(x-1,y,z,8)
+      face(x+1,y,z,16)
+      face(x,y-1,z,32)
       if(visible) blocks.box(x+.5,y,z+.5,1,1,1,color,type,visible)
+      if(inner) blocks.box(x+.5,y,z+.5,1,1,1,new T.Color(color).multiplyScalar(.45).getHex(),type,inner)
     }
     return blocks.build(shadows)
   }

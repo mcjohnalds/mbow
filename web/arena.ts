@@ -36,6 +36,7 @@ export function arena(scene:T.Scene) {
     if(dx<14 && dz<18 && (dx>12 || dz>16)) world.set(x,0,z,pick(stone),'rock')
   }
 
+  const canopy = generator(741)
   function tree(x:number,z:number,height:number,colors:number[]){
     const base=ground(x,z)
     for(let y=0;y<height;y++) world.set(x,base+y,z,0x643c40,'bark')
@@ -43,7 +44,9 @@ export function arena(scene:T.Scene) {
       const radius=y<height?2:1
       for(let u=-radius;u<=radius;u++) for(let v=-radius;v<=radius;v++){
         if(y<height && u===0 && v===0) continue
-        world.set(x+u,base+y,z+v,pick(colors),'leaves')
+        const color=pick(colors)
+        if(Math.abs(u)===radius && Math.abs(v)===radius && (y===height+1 || canopy()<.5)) continue
+        world.set(x+u,base+y,z+v,color,'leaves')
       }
     }
   }

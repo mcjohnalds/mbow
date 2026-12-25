@@ -1,6 +1,15 @@
 import { test, expect } from '@playwright/test'
 import { Mesh, Scene, Vector3 } from 'three'
 import { arena } from '../web/arena'
+import { Grid } from '../web/blocks'
+
+test('adjacent leaf blocks keep one shared interior face', () => {
+  const grid = new Grid()
+  grid.set(0,0,0,0x286f51,'leaves')
+  grid.set(1,0,0,0x286f51,'leaves')
+  const leaves = grid.build().children[0] as Mesh
+  expect(leaves.geometry.getAttribute('position').count / 4).toBe(11)
+})
 
 test('world faces are unique unit squares on the integer grid', () => {
   const scene = new Scene()

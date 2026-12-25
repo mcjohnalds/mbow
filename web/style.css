@@ -8,7 +8,8 @@ canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
 #menu{position:fixed;inset:0;display:flex;overflow:auto;text-align:center;background:radial-gradient(ellipse at 50% 38%,transparent,#16142b55),linear-gradient(transparent 35%,#18132766);backdrop-filter:blur(2px)}
 #home,#controls{margin:auto;padding:24px 0;display:grid;justify-items:center;gap:clamp(10px,1.8dvh,18px)}
 #home{padding-bottom:10dvh}
-#logo{width:min(84vw,73dvh,660px);margin-bottom:clamp(14px,5dvh,60px);transform:perspective(85dvh) rotateX(19deg);pointer-events:none}
+#logo{width:min(84vw,73dvh,660px);margin-bottom:clamp(14px,5dvh,60px);transform:perspective(85dvh) rotateX(19deg);pointer-events:none;animation:scaleLogo 4s ease-in-out -2s infinite alternate}
+@keyframes scaleLogo{from{scale:.97}to{scale:1.03}}
 button{font:inherit;font-size:clamp(25px,3.9dvh,36px);color:#fff5df;text-shadow:2px 3px #281c28;cursor:pointer;width:min(76vw,46dvh,410px);min-width:min(76vw,250px);height:clamp(46px,8dvh,74px);padding:0 0 .15em;background:#705044;border:4px solid #241824;box-shadow:inset 0 4px #ffffff45,inset 4px 0 #ffffff1f,inset -4px 0 #0002,inset 0 -7px #0004,0 4px #19112166}
 #play{background:#ffbd45;color:#3a201f;text-shadow:0 2px #ffde8e}
 button:hover,button:focus-visible{outline:3px solid #fff6df;filter:brightness(1.1)}

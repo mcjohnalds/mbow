@@ -38,10 +38,10 @@ For a separate validation panel, pass `--validation run-a/best.pt,run-b/best.pt`
 ## Local checks
 
 ```
-~/.cargo/bin/cargo build --locked --release --lib
+~/.cargo/bin/cargo build --manifest-path sim/Cargo.toml --locked --release --lib
 uv venv --python 3.12
 uv pip install -r training/requirements.txt
-.venv/bin/python -m unittest discover -s tests
+.venv/bin/python -m unittest discover -s training/tests
 .venv/bin/python -m training.evaluate runs/duel-new/best.pt runs/duel-new-opponents/elite-*.pt
 ```
 

@@ -24,7 +24,7 @@ npm run train duel-01
 npm run export-bot runs/duel-01/best.pt
 ```
 
-Export replaces `src/policy.bin`. Restart the dev server to play. [Training guide](training/README.md)
+Export replaces `sim/src/policy.bin`. Restart the dev server to play. [Training guide](training/README.md)
 
 ## Deploy to GitHub Pages
 

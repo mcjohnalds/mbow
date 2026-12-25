@@ -8,7 +8,7 @@ import torch
 
 def load_library():
     suffix = "dylib" if sys.platform == "darwin" else "so"
-    lib = c.CDLL(str(Path(f"target/release/libmbow.{suffix}").resolve()))
+    lib = c.CDLL(str(Path(f"sim/target/release/libmbow.{suffix}").resolve()))
     lib.create_batch.argtypes = [c.c_void_p, c.c_size_t]
     lib.create_batch.restype = c.c_void_p
     lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p, c.c_bool, c.c_bool]

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { Mesh, Scene, Vector3 } from 'three'
-import { arena } from '../web/arena'
-import { Grid } from '../web/blocks'
+import { arena } from '../arena'
+import { Grid } from '../blocks'
 
 test('adjacent leaf blocks keep one shared interior face', () => {
   const grid = new Grid()

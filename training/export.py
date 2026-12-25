@@ -10,7 +10,7 @@ def export(checkpoint):
     policy = load(checkpoint)
     encoder = policy.encoder
     attention = encoder.self_attn
-    with Path("src/policy.bin").open("wb") as file:
+    with Path("sim/src/policy.bin").open("wb") as file:
 
         def write(*tensors):
             file.writelines(tensor.detach().numpy().astype("<f4").tobytes() for tensor in tensors)

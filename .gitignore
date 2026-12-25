@@ -1,9 +1,9 @@
-/target
+/sim/target
 /node_modules
-/dist
-/public/mbow.wasm
-/test-results
-/playwright-report
+/web/dist
+/web/public/mbow.wasm
+test-results
+playwright-report
 /.venv
 __pycache__/
 .pytest_cache/

@@ -15,10 +15,16 @@
   <h1 id="result" aria-live="polite" hidden></h1>
   <section id="menu">
     <div id="home">
-      <img id="logo" src="/web/mbow.svg" alt="mbow" draggable="false">
+      <img id="logo" src="/mbow.svg" alt="mbow" draggable="false">
       <h1 id="paused" hidden>Paused</h1>
       <button disabled id="play">Loading...</button>
       <button disabled id="options">Controls</button>
+      <a id="github" href="https://github.com/mcjohnalds/mbow" target="_blank" rel="noopener">
+        GitHub
+        <svg aria-hidden="true" viewBox="0 0 9 9" fill="currentColor">
+          <path d="M2 0h7v7H7V4H6v1H5v1H4v1H3v1H2v1H0V7h1V6h1V5h1V4h1V3h1V2H2Z"/>
+        </svg>
+      </a>
     </div>
     <div id="controls" hidden>
       <h1>Controls</h1>
@@ -38,6 +44,6 @@
       <button id="back">Back</button>
     </div>
   </section>
-  <script type="module" src="/web/main.ts"></script>
+  <script type="module" src="/main.ts"></script>
 </body>
 </html>

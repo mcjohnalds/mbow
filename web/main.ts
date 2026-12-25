@@ -61,8 +61,8 @@ const camera=new T.PerspectiveCamera(70,1,.035,220)
 const scene=new T.Scene()
 const driftClouds=arena(scene)
 const bow=createBow()
-const {model:bot,pose}=archer()
-scene.add(bot)
+const {model:bot,pose,fall,smoke}=archer()
+scene.add(bot,smoke)
 const arrow=arrowModel()
 const landingAge=new Float32Array((state.length-16)/8)
 const arrows=Array.from({length:landingAge.length},()=>{
@@ -84,10 +84,12 @@ let yaw=0,pitch=0,accumulator=0
 let stride=0,prevStride=0,bob=0,prevBob=0
 let fov=70,prevFov=70,drawAge=0
 let sprintWindow=0,clock=performance.now()
+let deathTicks=0
 
 function reset(){
   resetSteps()
   accumulator=0
+  deathTicks=0
   result.hidden=true
   sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
   sim.snapshot()
@@ -190,6 +192,7 @@ function tick(){
   const target=70*(sprint?1.15:1)*(1-.15*state[4]**2)
   fov+=(target-fov)*.5
   soundTick(state,prev,yaw)
+  if(state[11]===0) deathTicks++
   if(state[3]<prev[3]){
     showHealth()
     damage.animate([{opacity:1,offset:0}],340)
@@ -206,6 +209,8 @@ function tick(){
 const screenPos=new T.Vector3()
 const velocity=new T.Vector3()
 const forward=new T.Vector3(0,0,1)
+const roll=new T.Quaternion()
+const axis=new T.Vector3()
 function frame(now:number){
   driftClouds(now/1000)
   const delta=Math.max(0,Math.min((now-clock)/1000,.15))
@@ -220,14 +225,14 @@ function frame(now:number){
   const alpha=accumulator/dt
   const lerp=(i:number)=>T.MathUtils.lerp(prev[i],state[i],alpha)
   const alive=state[11]>0
-  if(bot.visible!==alive||!bot.position.equals(screenPos.set(lerp(8),lerp(9),lerp(10)))){
-    bot.position.set(lerp(8),lerp(9),lerp(10))
-    bot.visible=alive
-    renderer.shadowMap.needsUpdate=true
-  }
-  bot.rotation.y=Math.atan2(lerp(0)-bot.position.x,lerp(2)-bot.position.z)
+  screenPos.set(lerp(8),lerp(9),lerp(10))
+  if(bot.visible&&(!alive||!bot.position.equals(screenPos))) renderer.shadowMap.needsUpdate=true
+  bot.position.copy(screenPos)
+  if(alive) bot.rotation.y=Math.atan2(lerp(0)-bot.position.x,lerp(2)-bot.position.z)
   const speed=Math.hypot(state[8]-prev[8],state[10]-prev[10])
   pose(now/1000,state[15]>3,lerp(12),lerp(14),speed)
+  fall(alive?0:(deathTicks-1+alpha)*dt)
+  if(!alive&&bot.visible) roll.setFromAxisAngle(bot.getWorldDirection(axis),bot.rotation.z)
   const phase=T.MathUtils.lerp(prevStride,stride,alpha)
   const amount=T.MathUtils.lerp(prevBob,bob,alpha)
   const sway=Math.sin(phase)*amount
@@ -242,12 +247,18 @@ function frame(now:number){
   camera.updateMatrixWorld()
   arrows.forEach((a,i)=>{
     const o=16+i*8,kind=state[o+6]
-    a.visible=kind!==0 && !(kind===3&&!alive)
+    a.visible=kind!==0 && !(kind===3&&!bot.visible)
     if(!a.visible) return
     if(kind===1 && state[o+7]>1) a.position.set(lerp(o),lerp(o+1),lerp(o+2))
     else a.position.fromArray(state,o)
-    if(kind===3) a.position.add(bot.position)
     a.quaternion.setFromUnitVectors(forward,velocity.fromArray(state,o+3).normalize())
+    if(kind===3){
+      if(!alive){
+        a.position.applyQuaternion(roll)
+        a.quaternion.premultiply(roll)
+      }
+      a.position.add(bot.position)
+    }
     if(kind===2){
       const t=(state[o+7]-landingAge[i]+alpha)*dt/.35
       if(t<1) a.rotateY(.16*Math.sin(6*Math.PI*t)*(1-t)**2)
@@ -259,7 +270,7 @@ function frame(now:number){
   tag.hidden=!playing||!alive||screenPos.z>1||screenPos.z<0
   tag.style.left=(screenPos.x+1)*50+'%'
   tag.style.top=(1-screenPos.y)*50+'%'
-  const label='Bot  '+state[11]+' ♥'
+  const label='Bot  '+state[11]/2+' ♥'
   if(tag.textContent!==label) tag.textContent=label
   renderer.clear()
   renderer.render(scene,camera)

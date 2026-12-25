@@ -48,6 +48,7 @@ test('move, pause, and resume a duel', async ({ page }) => {
   const position=()=>tag.evaluate(el=>parseFloat(el.style.left))
   await page.getByRole('button',{name:'Play'}).click()
   await expect(page.locator('#menu')).toBeHidden()
+  await expect(tag).toHaveText('Bot 10 ♥')
   await page.keyboard.down('d')
   await page.clock.runFor(400)
   await page.keyboard.up('d')

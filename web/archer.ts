@@ -91,6 +91,15 @@ export function archer() {
     return bow
   })
   model.scale.setScalar(1.84/32)
+  const smoke=new T.Group()
+  const cube=new T.BoxGeometry()
+  const dust=new T.MeshLambertMaterial({color:0xfff4dd})
+  const random=generator(357)
+  const puffs=Array.from({length:26},()=>{
+    const puff=new T.Mesh(cube,dust)
+    smoke.add(puff)
+    return {puff,x:random()*1.8,y:random(),z:random()-.5,size:.14+.23*random()}
+  })
   const material=new T.MeshLambertMaterial({vertexColors:true})
   model.traverse(child=>{
     if(child instanceof T.Mesh) child.material=material
@@ -116,7 +125,27 @@ export function archer() {
     arms[0].rotation.set(T.MathUtils.lerp(-.28+swing,-1.4,raise),.26*raise,-tilt,'YXZ')
     arms[1].rotation.set(T.MathUtils.lerp(-swing,-1.53,raise),-(.65+.67*draw)*raise,tilt,'YXZ')
   }
-  return {model,pose}
+  function fall(seconds:number){
+    model.visible=seconds<.58
+    smoke.visible=seconds>=.52&&seconds<1.2
+    const t=Math.min(1,seconds/.43)
+    model.rotation.z=-Math.PI/2*(.35*t+.65*t*t)
+    if(!seconds) return
+    weapon.visible=false
+    for(const bow of drawn) bow.visible=false
+    material.emissive.setRGB(.28+.65*Math.max(0,1-seconds/.2),0,0)
+    model.position.y=.44*t+Math.max(0,model.position.y+2.5*seconds-15*seconds**2)
+    if(!smoke.visible) return
+    smoke.position.copy(model.position)
+    smoke.rotation.y=model.rotation.y
+    const age=(seconds-.52)/.68
+    const spread=Math.sqrt(age)
+    for(const {puff,x,y,z,size} of puffs){
+      puff.position.set(x+(x-.9)*spread,(y-.5)*.42+spread*(.22+1.5*y),z*(.8+spread))
+      puff.scale.setScalar(size*Math.min(1,age*12)*(1-age**2))
+    }
+  }
+  return {model,pose,fall,smoke}
 }
 
 export function arrowModel(){

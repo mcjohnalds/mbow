@@ -35,6 +35,33 @@ Evolution freezes a copy of the first completed generation for comparison. GRPO 
 
 For a separate validation panel, pass `--validation run-a/best.pt,run-b/best.pt` with checkpoint paths relative to the volume. Both stages use the supplied panel. No checkpoint names are required by default.
 
+## League training
+
+The browser bot came from an eight-bot league with 80 evolved opponents and two rounds of exploiters. The basic training command above runs a single learner.
+
+Use the local setup below and an evolved archive available in both `runs/` and the Modal volume.
+
+```
+uv pip install modal==1.7.1
+.venv/bin/python -m training.league league-new pool-new
+```
+
+Eight diverse starters train in parallel by default. Each update samples the original archive, other learners, or recent self-play with equal probability. Every 100 updates they exchange snapshots. Each stops after four checks without improvement or `--updates 1200`, leaving its best snapshot in the pool.
+
+For a cheaper run, add `--bots 4 --patience 2`. This trains four starters, stops each after two checks without improvement, and uses four exploiters in each of the two rounds.
+
+A round robin and optional `--validation` opponents select the champion. Two rounds of main exploiters follow. Use `--history` to add opponents for the champion. Both flags take space-separated checkpoint paths relative to the volume. The final checkpoint is `runs/league-new-counter/round-2/main/best.pt` if both rounds find successful exploiters.
+
+## Main exploiters
+
+Start from a local-coordinate champion and diverse checkpoints on the Modal volume.
+
+```
+uvx modal@1.7.1 run -m training.exploit --name league-new --champion duel-new/best.pt --starts duel-new-opponents/elite-0.pt,duel-new-opponents/elite-1.pt
+```
+
+Each round trains one exploiter per start in parallel against the frozen champion alone. The champion then trains against all exploiters that scored above 50% in their round, past champions, and any additional checkpoints in `--history` (comma-separated). Each round resets the exploiters to their starting weights. Defaults are `--rounds 2 --updates 100` per learner. Playtest `runs/league-new/round-2/main/best.pt`.
+
 ## Local checks
 
 ```

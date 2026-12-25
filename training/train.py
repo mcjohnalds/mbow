@@ -138,14 +138,24 @@ def train(
     commit=lambda: None,
     archive=(),
     patience=PATIENCE,
+    initial=None,
+    self_play=True,
+    peers=(),
 ):
+    if not self_play and not archive and not peers:
+        raise ValueError("Training without self-play requires opponents")
     torch.set_num_threads(2)
     torch.manual_seed(seed)
     rng = random.Random(seed)
     policy = Policy().to(device).eval()
+    if initial is not None:
+        if not initial.local:
+            raise ValueError("GRPO requires local observations")
+        policy.load_state_dict(initial.state_dict())
     opponent = copy.deepcopy(policy)
     play = make_rollout(policy, opponent, GROUP)
-    pool = deque([copy.deepcopy(policy)], maxlen=6)
+    pool = deque([copy.deepcopy(policy)] if self_play else [], maxlen=6)
+    sources = [source for source in (pool, list(archive), peers) if source] if peers else []
     best_score = -1
     stale = 0
     objective = GRPOLoss(policy, entropy_coeff=0.003, masking_strategy="generic")
@@ -155,10 +165,11 @@ def train(
     start = time.monotonic()
     for update in range(1, updates + 1):
         seeds = np.array([rng.randrange(1, 2**32) for _ in range(groups)], dtype=np.uint32)
-        opponent.load_state_dict(rng.choice([*pool, *archive]).state_dict())
+        candidates = rng.choice(sources) if sources else [*pool, *archive]
+        opponent.load_state_dict(rng.choice(candidates).state_dict())
         data, stats = play(seeds.repeat(GROUP), update % 2)
         entropy = optimize(objective, optimizer, data)
-        if update % 10 == 0:
+        if self_play and update % 10 == 0:
             pool.append(copy.deepcopy(policy))
         check = update % EVAL_INTERVAL == 0 or update == updates
         if update == 1 or update % 10 == 0 or check:

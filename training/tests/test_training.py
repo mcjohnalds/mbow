@@ -103,6 +103,65 @@ class TrainingTest(unittest.TestCase):
             record = evaluate(policy, opponents, count=4)["old"]
             self.assertEqual(sum(record.values()), 8)
 
+    def test_grpo_starts_from_a_copy_of_an_evolved_opponent(self):
+        elite = Policy().eval()
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.train.make_rollout", return_value=lambda *_: ([], {})) as rollout,
+            patch("training.train.optimize", return_value=0),
+            patch("training.train.validate", return_value=({}, 0.5)),
+            redirect_stdout(None),
+        ):
+            train(Path(tmp) / "run", 1, 1, 44, "cpu", {}, archive=[elite], initial=elite)
+            learner = rollout.call_args.args[0]
+            torch.testing.assert_close(learner.state_dict(), elite.state_dict())
+            self.assertNotEqual(learner.output.weight.data_ptr(), elite.output.weight.data_ptr())
+
+    def test_exploiter_fights_only_its_target_even_after_snapshot_updates(self):
+        target = Policy().eval()
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
+            patch("training.train.optimize", return_value=0),
+            patch("training.train.validate", return_value=({}, 0.5)),
+            patch("random.Random.choice", side_effect=lambda pool: pool[0]) as choose,
+            redirect_stdout(None),
+        ):
+            path = Path(tmp) / "run"
+            with self.assertRaises(ValueError):
+                train(path, 1, 1, 44, "cpu", {}, self_play=False)
+            train(path, 21, 1, 44, "cpu", {}, archive=[target], self_play=False)
+            self.assertEqual(choose.call_count, 21)
+            for call in choose.call_args_list:
+                self.assertEqual(call.args[0], [target])
+
+    def test_peer_training_samples_sources_and_sees_refreshed_opponents(self):
+        original, first, second = Policy(), Policy(), Policy()
+        peers = [first]
+        seen = []
+
+        def refresh():
+            peers[0] = second
+
+        def choose(options):
+            if len(options) == 3:
+                self.assertEqual([len(group) for group in options], [1, 80, 1])
+                return options[2]
+            seen.append(options[0])
+            return options[0]
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.train.EVAL_INTERVAL", 1),
+            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
+            patch("training.train.optimize", return_value=0),
+            patch("training.train.validate", return_value=({}, 0.5)),
+            patch("random.Random.choice", side_effect=choose),
+            redirect_stdout(None),
+        ):
+            train(Path(tmp) / "run", 2, 1, 44, "cpu", {}, refresh, [original] * 80, peers=peers)
+        self.assertEqual(seen, [first, second])
+
     def test_grpo_changes_only_the_learner(self):
         policy = Policy().eval()
         opponent = copy.deepcopy(policy)

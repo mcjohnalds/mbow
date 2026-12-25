@@ -23,12 +23,15 @@ const state=new Float32Array(sim.memory.buffer,sim.snapshot(),sim.snapshot_len()
 const prev=state.slice()
 const canvas=document.querySelector('canvas')!
 const menu=document.querySelector('section')!
+const home=document.getElementById('home')!
+const controls=document.getElementById('controls')!
+const options=document.getElementById('options')!
+const back=document.getElementById('back')!
 const button=document.querySelector<HTMLButtonElement>('#play')!
 const result=document.getElementById('result')!
-const score=document.getElementById('score')!
 const health=document.getElementById('health')!
 const damage=document.getElementById('damage')!
-let wins=0,losses=0,ended=false
+let ended=false
 for(let i=0;i<10;i++) health.append(document.createElement('span'))
 function showHealth(){
   health.setAttribute('aria-valuenow',String(state[3]))
@@ -94,9 +97,15 @@ function reset(){
   renderer.shadowMap.needsUpdate=true
 }
 
-document.getElementById('look')!.addEventListener('click',e=>e.stopPropagation())
-menu.addEventListener('click',()=>{
-  if(button.disabled) return
+function showControls(open:boolean){
+  home.hidden=open
+  controls.hidden=!open
+  if(open) back.focus()
+  else options.focus()
+}
+options.addEventListener('click',()=>showControls(true))
+back.addEventListener('click',()=>showControls(false))
+button.addEventListener('click',()=>{
   if(ended) reset()
   startAudio()
   canvas.requestPointerLock()
@@ -105,7 +114,6 @@ document.addEventListener('pointerlockchange',()=>{
   playing=document.pointerLockElement===canvas
   menu.hidden=playing
   health.hidden=!playing
-  score.hidden=playing||!wins&&!losses
   clock=performance.now()
   if(!playing){
     keys.clear()
@@ -113,6 +121,8 @@ document.addEventListener('pointerlockchange',()=>{
     drawAge=sprintWindow=0
     sim.cancel_draw()
     sim.snapshot()
+    if(!ended) result.textContent='Paused'
+    result.hidden=false
     button.textContent=ended?'Rematch':'Resume'
   }
 })
@@ -121,7 +131,8 @@ window.addEventListener('blur',()=>{
 })
 window.addEventListener('keydown',e=>{
   if(!playing){
-    if(e.code==='Enter'&&!e.repeat) button.click()
+    if(e.code==='Escape'&&!controls.hidden) showControls(false)
+    if(e.code==='Enter'&&!e.repeat&&controls.hidden&&document.activeElement===document.body) button.click()
     return
   }
   if(e.code==='Escape') return document.exitPointerLock()
@@ -182,15 +193,7 @@ function tick(){
     ended=true
     playing=false
     if(state[3]===state[11]) result.textContent='Draw'
-    else if(state[3]>0){
-      wins++
-      result.textContent='You win!'
-    }else{
-      losses++
-      result.textContent='You lost'
-    }
-    result.hidden=false
-    score.textContent='You  '+wins+'   /   '+losses+'  Bot'
+    else result.textContent=state[3]>0?'You win!':'You lost'
     document.exitPointerLock()
   }
 }
@@ -225,6 +228,7 @@ function frame(now:number){
   const rise=Math.abs(Math.cos(phase))*amount
   camera.position.set(lerp(0),lerp(1)+1.62-.35*lerp(6),lerp(2))
   camera.rotation.set(pitch-T.MathUtils.degToRad(rise*5),yaw,T.MathUtils.degToRad(sway*3),'YXZ')
+  if(!playing&&result.hidden) camera.rotation.x=.09
   camera.translateX(sway*.5)
   camera.translateY(rise)
   camera.fov=T.MathUtils.lerp(prevFov,fov,alpha)
@@ -242,17 +246,17 @@ function frame(now:number){
   screenPos.copy(bot.position)
   screenPos.y+=2.1-.3*lerp(14)
   screenPos.project(camera)
-  tag.hidden=ended||!alive||screenPos.z>1||screenPos.z<0
+  tag.hidden=!playing||!alive||screenPos.z>1||screenPos.z<0
   tag.style.left=(screenPos.x+1)*50+'%'
   tag.style.top=(1-screenPos.y)*50+'%'
   const label='Bot  '+state[11]+' ♥'
   if(tag.textContent!==label) tag.textContent=label
   renderer.clear()
   renderer.render(scene,camera)
-  bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)
+  if(playing) bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)
   requestAnimationFrame(frame)
 }
 reset()
 frame(clock)
-button.textContent='Click to play'
+button.textContent='Play'
 button.disabled=false

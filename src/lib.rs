@@ -335,8 +335,16 @@ impl Duel {
         if self.finished() {
             return;
         }
+        self.advance(actions, true);
+    }
+
+    fn advance(&mut self, actions: [Action; 2], can_hit: bool) {
         self.ticks += 1;
         for (i, a) in actions.into_iter().enumerate() {
+            if self.players[i].health == 0 {
+                self.players[i].draw_ticks = 0;
+                continue;
+            }
             if let Some(arrow) = self.players[i].shoot(a, i, &mut self.rng) {
                 self.arrows[self.next] = arrow;
                 self.next = (self.next + 1) % SLOTS;
@@ -360,7 +368,8 @@ impl Duel {
             let d = arrow.velocity;
             let impact = if p.1 + d.1 <= 0. { -p.1 / d.1 } else { 2. };
             let target = &mut self.players[1 - arrow.owner];
-            if target.health > 0
+            if can_hit
+                && target.health > 0
                 && let Some(point) = arrow.contact(target.bounds(), impact)
             {
                 if target.hit(arrow.damage(&mut self.rng), d) {
@@ -419,8 +428,12 @@ mod browser {
             sneak: keys & 8 != 0,
         };
         GAME.with_borrow_mut(|g| {
-            let opponent = BOT.with_borrow_mut(|bot| bot.act(g));
-            g.step([action, opponent]);
+            let opponent = if g.players[1].health > 0 {
+                BOT.with_borrow_mut(|bot| bot.act(g))
+            } else {
+                Action::default()
+            };
+            g.advance([action, opponent], !g.finished());
         });
     }
     #[unsafe(no_mangle)]

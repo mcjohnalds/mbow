@@ -95,7 +95,7 @@ export class Grid {
     this.cells.set(`${x},${y},${z}`, {x,y,z,color,type})
   }
 
-  build() {
+  build(shadows=true) {
     const blocks = new Blocks()
     const open = (x:number,y:number,z:number) => !this.cells.has(`${x},${y},${z}`)
     for(const {x,y,z,color,type} of this.cells.values()) {
@@ -108,6 +108,6 @@ export class Grid {
       if(open(x,y-1,z)) visible |= 32
       if(visible) blocks.box(x+.5,y,z+.5,1,1,1,color,type,visible)
     }
-    return blocks.build()
+    return blocks.build(shadows)
   }
 }

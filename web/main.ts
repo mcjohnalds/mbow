@@ -28,12 +28,14 @@ const controls=document.getElementById('controls')!
 const options=document.getElementById('options')!
 const back=document.getElementById('back')!
 const button=document.querySelector<HTMLButtonElement>('#play')!
+const paused=document.getElementById('paused')!
 const result=document.getElementById('result')!
 const health=document.getElementById('health')!
+const aim=document.getElementById('aim')!
 const damage=document.getElementById('damage')!
-let ended=false
 for(let i=0;i<10;i++) health.append(document.createElement('span'))
 function showHealth(){
+  aim.hidden=state[3]===0
   health.setAttribute('aria-valuenow',String(state[3]))
   Array.from(health.children).forEach((heart,i)=>{
     heart.className=state[3]>=2*i+2?'full':state[3]===2*i+1?'half':'empty'
@@ -56,7 +58,7 @@ renderer.shadowMap.type=T.PCFShadowMap
 renderer.shadowMap.autoUpdate=false
 const camera=new T.PerspectiveCamera(70,1,.035,220)
 const scene=new T.Scene()
-arena(scene)
+const driftClouds=arena(scene)
 const bow=createBow()
 const {model:bot,pose}=archer()
 scene.add(bot)
@@ -83,7 +85,6 @@ let sprintWindow=0,clock=performance.now()
 
 function reset(){
   resetSteps()
-  ended=false
   accumulator=0
   result.hidden=true
   sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
@@ -106,7 +107,6 @@ function showControls(open:boolean){
 options.addEventListener('click',()=>showControls(true))
 back.addEventListener('click',()=>showControls(false))
 button.addEventListener('click',()=>{
-  if(ended) reset()
   startAudio()
   canvas.requestPointerLock()
 })
@@ -121,9 +121,8 @@ document.addEventListener('pointerlockchange',()=>{
     drawAge=sprintWindow=0
     sim.cancel_draw()
     sim.snapshot()
-    if(!ended) result.textContent='Paused'
-    result.hidden=false
-    button.textContent=ended?'Rematch':'Resume'
+    paused.hidden=false
+    button.textContent='Resume'
   }
 })
 window.addEventListener('blur',()=>{
@@ -157,7 +156,7 @@ window.addEventListener('mousemove',e=>{
 })
 window.addEventListener('contextmenu',e=>e.preventDefault())
 canvas.addEventListener('mousedown',e=>{
-  if(playing&&e.button===2) draw=true
+  if(playing&&state[3]>0&&e.button===2) draw=true
 })
 window.addEventListener('mouseup',e=>{
   if(e.button===2) draw=false
@@ -168,7 +167,7 @@ function tick(){
   prevStride=stride
   prevBob=bob
   prevFov=fov
-  const key=(k:string)=>Number(keys.has(k))
+  const key=(k:string)=>Number(state[3]>0&&keys.has(k))
   const sneak=key('ShiftLeft')
   if(draw||sneak) sprintWindow=0
   else if(sprintWindow>0) sprintWindow--
@@ -189,12 +188,12 @@ function tick(){
     showHealth()
     damage.animate([{opacity:1},{opacity:0}],340)
   }
-  if(state[3]===0||state[11]===0){
-    ended=true
-    playing=false
+  if(result.hidden&&(state[3]===0||state[11]===0)){
+    if(state[3]===0) draw=false
     if(state[3]===state[11]) result.textContent='Draw'
     else result.textContent=state[3]>0?'You win!':'You lost'
-    document.exitPointerLock()
+    result.hidden=false
+    setTimeout(reset,2000)
   }
 }
 
@@ -202,11 +201,12 @@ const screenPos=new T.Vector3()
 const velocity=new T.Vector3()
 const forward=new T.Vector3(0,0,1)
 function frame(now:number){
+  driftClouds(now/1000)
   const delta=Math.max(0,Math.min((now-clock)/1000,.15))
   clock=now
   if(playing){
     accumulator+=delta
-    while(playing&&accumulator>=dt){
+    while(accumulator>=dt){
       tick()
       accumulator-=dt
     }
@@ -228,7 +228,7 @@ function frame(now:number){
   const rise=Math.abs(Math.cos(phase))*amount
   camera.position.set(lerp(0),lerp(1)+1.62-.35*lerp(6),lerp(2))
   camera.rotation.set(pitch-T.MathUtils.degToRad(rise*5),yaw,T.MathUtils.degToRad(sway*3),'YXZ')
-  if(!playing&&result.hidden) camera.rotation.x=.09
+  if(!playing&&paused.hidden) camera.rotation.x=.09
   camera.translateX(sway*.5)
   camera.translateY(rise)
   camera.fov=T.MathUtils.lerp(prevFov,fov,alpha)
@@ -253,7 +253,7 @@ function frame(now:number){
   if(tag.textContent!==label) tag.textContent=label
   renderer.clear()
   renderer.render(scene,camera)
-  if(playing) bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)
+  if(playing&&state[3]>0) bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)
   requestAnimationFrame(frame)
 }
 reset()

@@ -66,11 +66,25 @@ export function arena(scene:T.Scene) {
     for(const x of [-6,0,6]) tree(x,side>0?21:-22,6,green)
   }
 
+  scene.add(world.build())
+
+  const clouds=new Grid()
+  const span=108
   for(let i=0;i<22;i++){
-    const x=Math.floor(random()*108)-54, z=Math.floor(random()*108)-54
+    const x=Math.floor(random()*span)-span/2, z=Math.floor(random()*108)-54
     const y=23+Math.floor(random()*8)
     const width=6+Math.floor(random()*12)
-    for(let u=0;u<width;u++) for(let v=0;v<5;v++) world.set(x+u,y,z+v,0xffffff)
+    for(let u=0;u<width;u++) for(let v=0;v<5;v++) clouds.set(x+u,y,z+v,0xffffff)
   }
-  scene.add(world.build())
+  const layer=new T.Group()
+  const tile=clouds.build(false)
+  for(let i=-3;i<=2;i++){
+    const copy=tile.clone()
+    copy.position.x=i*span
+    layer.add(copy)
+  }
+  scene.add(layer)
+  return (seconds:number)=>{
+    layer.position.x=seconds*.35%span
+  }
 }

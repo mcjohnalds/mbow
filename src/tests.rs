@@ -52,6 +52,46 @@ fn charged_hits_end_round() {
 }
 
 #[test]
+fn arrows_pass_through_either_winner_and_land_after_the_duel() {
+    for winner in 0..2 {
+        let mut g = Duel::default();
+        let loser = 1 - winner;
+        let death_pos = g.players[loser].pos;
+        g.players[loser].health = 0;
+        g.players[loser].draw_ticks = DRAW_TICKS;
+        g.players[winner].health = 1;
+        g.players[winner].pos = Vec3::default();
+        g.next = 1;
+        g.arrows[0] = Arrow {
+            owner: loser,
+            state: 1,
+            pos: Vec3(0., 1., 1.),
+            velocity: Vec3(0., -0.5, -2.),
+            ..Arrow::default()
+        };
+        let movement = Action { right: 1., ..IDLE };
+        let draw = Action {
+            draw: true,
+            ..movement
+        };
+        g.advance([draw; 2], false);
+        assert!(g.players[winner].pos.0 > 0.);
+        assert_eq!(g.players[winner].health, 1);
+        assert_eq!(g.arrows[0].pos, Vec3(0., 0.5, -1.));
+        for _ in 1..DRAW_TICKS {
+            g.advance([draw; 2], false);
+        }
+        g.advance([movement; 2], false);
+        assert_eq!(g.arrows[0].state, 2);
+        assert_eq!(g.players[loser].pos, death_pos);
+        assert_eq!(g.players[loser].shots, 0);
+        assert_eq!(g.players[winner].shots, 1);
+        assert_eq!(g.arrows[1].owner, winner);
+        assert_eq!(g.arrows[1].state, 1);
+    }
+}
+
+#[test]
 fn arrow_drops_and_sticks() {
     let mut g = Duel::default();
     run(&mut g, Action { draw: true, ..IDLE }, 8);

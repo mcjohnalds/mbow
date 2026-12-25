@@ -1,9 +1,10 @@
 body{margin:0;overflow:hidden;background:#88ccfa;user-select:none;font:clamp(17px,1.6vw,26px) 'Jersey 10',monospace;color:white;text-shadow:2px 2px #1d1c24}
 canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
 #aim,#name{position:fixed;pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%)}
-#aim{width:17px;height:17px;background:white;clip-path:polygon(0 44%,44% 44%,44% 0,56% 0,56% 44%,100% 44%,100% 56%,56% 56%,56% 100%,44% 100%,44% 56%,0 56%);mix-blend-mode:difference}
+#aim{width:24px;height:24px;background:linear-gradient(white,white) center/4px 100% no-repeat,linear-gradient(white,white) center/100% 4px no-repeat;mix-blend-mode:difference}
 #name{background:#0005;font-size:.9rem;text-shadow:none;padding:0 .28em;white-space:nowrap}
-#menu[hidden],#menu [hidden],body:has(#menu:not([hidden])) #aim,#home:has(#result:not([hidden])) #logo{display:none}
+#result{position:fixed;top:22%;width:100%;text-align:center;pointer-events:none}
+#menu[hidden],#menu [hidden],body:has(#menu:not([hidden])) :is(#aim,#result),#home:has(#paused:not([hidden])) #logo{display:none}
 #menu{position:fixed;inset:0;display:flex;overflow:auto;text-align:center;background:radial-gradient(ellipse at 50% 38%,transparent,#16142b55),linear-gradient(transparent 35%,#18132766);backdrop-filter:blur(2px)}
 #home,#controls{margin:auto;padding:24px 0;display:grid;justify-items:center;gap:clamp(10px,1.8dvh,18px)}
 #home{padding-bottom:10dvh}

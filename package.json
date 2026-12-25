@@ -5,7 +5,10 @@
     "test": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test && playwright test",
     "wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --lib --target wasm32-unknown-unknown && mkdir -p public && cp target/wasm32-unknown-unknown/release/mbow.wasm public/",
     "dev": "npm run wasm && vite",
-    "build": "npm run wasm && tsc --noEmit && vite build --base=./"
+    "build": "npm run wasm && tsc --noEmit && vite build --base=./",
+    "train": "uvx modal@1.7.1 run -m training.remote --name",
+    "export-bot": "uv run --python 3.12 --with-requirements training/requirements.txt python -m training.export",
+    "deploy": "npm run build && npx --yes gh-pages@6.3.0 -d dist --nojekyll"
   },
   "type": "module",
   "dependencies": {

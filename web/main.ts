@@ -1,6 +1,7 @@
 import * as T from 'three'
 import '@fontsource/jersey-10/latin.css'
 import './style.css'
+import { startAudio, resetSteps, soundTick } from './sound'
 import { arena } from './arena'
 import { createBow } from './bow'
 import { archer, arrowModel } from './archer'
@@ -76,21 +77,9 @@ let yaw=0,pitch=0,accumulator=0
 let stride=0,prevStride=0,bob=0,prevBob=0
 let fov=70,prevFov=70,drawAge=0
 let sprintWindow=0,clock=performance.now()
-let audio:AudioContext
-
-function tone(from:number,to:number,volume:number,length:number){
-  const wave=audio.createOscillator(),gain=audio.createGain(),start=audio.currentTime
-  wave.type='triangle'
-  wave.frequency.setValueAtTime(from,start)
-  wave.frequency.exponentialRampToValueAtTime(to,start+length)
-  gain.gain.setValueAtTime(volume,start)
-  gain.gain.exponentialRampToValueAtTime(.001,start+length)
-  wave.connect(gain).connect(audio.destination)
-  wave.start(start)
-  wave.stop(start+length)
-}
 
 function reset(){
+  resetSteps()
   ended=false
   accumulator=0
   result.hidden=true
@@ -109,8 +98,7 @@ document.getElementById('look')!.addEventListener('click',e=>e.stopPropagation()
 menu.addEventListener('click',()=>{
   if(button.disabled) return
   if(ended) reset()
-  audio??=new AudioContext()
-  void audio.resume()
+  startAudio()
   canvas.requestPointerLock()
 })
 document.addEventListener('pointerlockchange',()=>{
@@ -185,12 +173,9 @@ function tick(){
   drawAge=draw?drawAge+1:0
   const target=70*(sprint?1.15:1)*(1-.15*state[4]**2)
   fov+=(target-fov)*.5
-  if(prev[5]!==state[5]) tone(240,52,.19,.23)
-  if(state[11]<prev[11]) tone(135,47,.23,.14)
-  if(state[13]!==prev[13]) tone(360,100,.07,.19)
+  soundTick(state,prev,yaw)
   if(state[3]<prev[3]){
     showHealth()
-    tone(96,33,.36,.22)
     damage.animate([{opacity:1},{opacity:0}],340)
   }
   if(state[3]===0||state[11]===0){

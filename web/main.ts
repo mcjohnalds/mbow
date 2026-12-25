@@ -32,10 +32,14 @@ const button=document.querySelector<HTMLButtonElement>('#play')!
 const paused=document.getElementById('paused')!
 const result=document.getElementById('result')!
 const health=document.getElementById('health')!
+const enemyHealth=document.getElementById('enemy-health')!
+const enemyFill=enemyHealth.querySelector('span')!
 const aim=document.getElementById('aim')!
 const damage=document.getElementById('damage')!
 for(let i=0;i<10;i++) health.append(document.createElement('span'))
 function showHealth(){
+  enemyHealth.setAttribute('aria-valuenow',String(state[11]))
+  enemyFill.style.width=state[11]/20*100+'%'
   aim.hidden=state[3]===0
   damage.classList.toggle('dead',state[3]===0)
   health.setAttribute('aria-valuenow',String(state[3]))
@@ -191,10 +195,8 @@ function tick(){
   fov+=(target-fov)*.5
   soundTick(state,prev,yaw)
   if(state[11]===0) deathTicks++
-  if(state[3]<prev[3]){
-    showHealth()
-    damage.animate([{opacity:1,offset:0}],340)
-  }
+  if(state[3]!==prev[3]||state[11]!==prev[11]) showHealth()
+  if(state[3]<prev[3]) damage.animate([{opacity:1,offset:0}],340)
   if(result.hidden&&(state[3]===0||state[11]===0)){
     if(state[3]===0) draw=false
     if(state[3]===state[11]) result.textContent='Draw'
@@ -268,8 +270,6 @@ function frame(now:number){
   tag.hidden=!playing||!alive||screenPos.z>1||screenPos.z<0
   tag.style.left=(screenPos.x+1)*50+'%'
   tag.style.top=(1-screenPos.y)*50+'%'
-  const label='Bot  '+state[11]/2+' ♥'
-  if(tag.textContent!==label) tag.textContent=label
   renderer.clear()
   renderer.render(scene,camera)
   if(playing&&state[3]>0) bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)

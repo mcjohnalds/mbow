@@ -5,6 +5,7 @@ canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
 #name{background:#0005;font-size:.9rem;text-shadow:none;padding:0 .28em;white-space:nowrap}
 section{position:fixed;inset:0;display:flex;align-items:center;justify-content:end;flex-direction:column;padding:0 1em 6vh;text-align:center;background:linear-gradient(transparent 70%,#0008)}
 [hidden]{display:none}
+#logo{position:absolute;top:6dvh;width:min(80vw,68dvh,760px);transform:perspective(85dvh) rotateX(21deg);pointer-events:none}
 button{font:inherit;font-size:1.2rem;text-shadow:inherit;color:inherit;cursor:pointer;background:#616369;border:2px solid #171619;box-shadow:inset 2px 2px #fff6,inset -2px -2px #0006;padding:.3em 2.4em;margin-bottom:.55em}
 button:hover{outline:2px solid white}
 #look{display:flex;align-items:center;gap:.65em;background:#0008;padding:.35em .7em;margin-bottom:.65em}
@@ -20,3 +21,4 @@ output{width:2.2em;text-align:right}
 #result{font-size:clamp(42px,6vw,88px);text-shadow:4px 4px #241827}
 #score{margin:.1em 0 .9em;font-size:1.35em;color:#ffe890;white-space:pre}
 section:has(#result:not([hidden])){justify-content:center;background:#15132772;padding:0}
+section:has(#result:not([hidden])) #logo{position:static;width:min(76vw,52dvh,580px);margin-bottom:2dvh}

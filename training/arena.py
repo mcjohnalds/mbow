@@ -35,7 +35,7 @@ class Arena:
         lib.free_batch(self.batch)
         self.batch = None
 
-    def step(self, actions=None):
+    def step(self, actions=None, *, local=None):
         if not self.batch:
             raise RuntimeError("Closed arena")
         if actions is not None:
@@ -44,6 +44,9 @@ class Arena:
             actions = actions.cpu().contiguous()
         obs = torch.empty((2, self.n, 32), dtype=torch.float32, device="cpu")
         lib.step_batch(
-            self.batch, None if actions is None else actions.data_ptr(), obs.data_ptr(), *self.local
+            self.batch,
+            None if actions is None else actions.data_ptr(),
+            obs.data_ptr(),
+            *(local or self.local),
         )
         return obs

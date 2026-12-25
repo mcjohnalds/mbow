@@ -140,7 +140,7 @@ def validate(policy, opponents):
     return results, points / games
 
 
-def train(path: Path, updates, groups, seed, device, validation, commit=lambda: None):
+def train(path: Path, updates, groups, seed, device, validation, commit=lambda: None, archive=()):
     torch.set_num_threads(2)
     torch.manual_seed(seed)
     rng = random.Random(seed)
@@ -157,7 +157,7 @@ def train(path: Path, updates, groups, seed, device, validation, commit=lambda: 
     start = time.monotonic()
     for update in range(1, updates + 1):
         seeds = np.array([rng.randrange(1, 2**32) for _ in range(groups)], dtype=np.uint32)
-        opponent.load_state_dict(rng.choice(pool).state_dict())
+        opponent.load_state_dict(rng.choice([*pool, *archive]).state_dict())
         data, stats = play(seeds.repeat(GROUP), update % 2)
         entropy = optimize(objective, optimizer, data)
         if update % 10 == 0:

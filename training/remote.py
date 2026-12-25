@@ -17,55 +17,83 @@ image = (
 
 
 @app.function(
-    image=image, gpu=["L4", "A10G"], cpu=3, memory=8192, volumes={"/runs": volume}, timeout=1800
+    image=image, gpu=["L4", "A10G"], cpu=3, memory=8192, volumes={"/runs": volume}, timeout=5400
 )
-def train(name: str, updates: int, groups: int, seed: int, evolution: bool, archive: str):
+def train(
+    name: str, updates: int, groups: int, seed: int, archive: str, patience: int, validation: str
+):
     import torch
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    from training.policy import load
-
-    if evolution:
-        from training.evolution import train as run
-    else:
-        from training.train import train as run
+    from training.policy import load, load_archive
 
     torch.set_float32_matmul_precision("high")
-    runs = Path("/runs")
-    validation = {
-        opponent: load(runs / opponent / "policy-300.pt").cuda()
-        for opponent in ("duel-1", "local-43", "local-44")
-    }
+    root = Path("/runs")
+    references = {file: load(root / file).cuda() for file in validation.split(",") if file}
     options = {}
     if archive:
-        files = sorted((runs / archive).glob("elite-*.pt"))
-        if not files:
-            raise ValueError(f"No archived policies in {archive}")
-        options["archive"] = [load(file).cuda() for file in files]
+        from training.train import train as run
+
+        opponents = load_archive(root / archive, "cuda")
+        options["archive"] = opponents.values()
+        references = references or opponents
+    else:
+        from training.evolution import train as run
+
     with sdpa_kernel(SDPBackend.MATH):
-        run(runs / name, updates, groups, seed, "cuda", validation, volume.commit, **options)
+        run(
+            root / name,
+            updates,
+            groups,
+            seed,
+            "cuda",
+            references,
+            commit=volume.commit,
+            patience=patience,
+            **options,
+        )
 
 
-@app.local_entrypoint()
-def main(
-    name: str = "duel",
-    updates: int = 400,
-    groups: int = 96,
-    seed: int = 42,
-    evolution: bool = False,
-    archive: str = "",
-):
-    if not name or Path(name).name != name or name == ".." or min(updates, groups) < 1:
-        raise ValueError("Use a run name and positive update and group counts")
-    if archive and (evolution or Path(archive).name != archive or archive == ".."):
-        raise ValueError("Specify a previous evolution run for GRPO")
+def launch(name, updates, groups, seed, archive, patience, validation):
+    job = train if archive else train.with_options(cpu=8, timeout=10800)
+    job.remote(name, updates, groups, seed, archive, patience, validation)
     path = Path("runs") / name
-    if path.exists():
-        raise FileExistsError(path)
-    job = train.with_options(cpu=8, timeout=5400) if evolution else train
-    job.remote(name, updates, groups, seed, evolution, archive)
     path.mkdir(parents=True)
     for file in volume.listdir(name):
         with (path / Path(file.path).name).open("wb") as f:
             for chunk in volume.read_file(file.path):
                 f.write(chunk)
+
+
+@app.local_entrypoint()
+def main(
+    name: str = "duel",
+    updates: int | None = None,
+    groups: int | None = None,
+    seed: int = 44,
+    archive: str = "",
+    evolution: bool = False,
+    cycles: int = 32,
+    pairs: int = 32,
+    patience: int = 4,
+    validation: str = "",
+):
+    if not name or any(Path(s).name != s or s == ".." for s in (name, archive)):
+        raise ValueError("Use simple run and archive names")
+    if any(Path(f).is_absolute() or ".." in Path(f).parts for f in validation.split(",")):
+        raise ValueError("Use paths relative to the training volume")
+    if archive and evolution:
+        raise ValueError("Choose either opponent generation or an existing archive")
+    if updates is None:
+        updates = cycles if evolution else 2000
+    if groups is None:
+        groups = pairs if evolution else 96
+    if min(updates, groups, cycles, pairs, patience) < 1:
+        raise ValueError("Training limits and batch sizes must be positive")
+    for run in [name] if archive or evolution else [name, f"{name}-opponents"]:
+        if (Path("runs") / run).exists():
+            raise FileExistsError(run)
+    if not archive and not evolution:
+        archive = f"{name}-opponents"
+        launch(archive, cycles, pairs, seed, "", patience, validation)
+    launch(name, updates, groups, seed, archive, patience, validation)

@@ -38,3 +38,10 @@ def load(path):
     policy = Policy(local=state.get("local", False)).eval()
     policy.load_state_dict(state.get("policy", state))
     return policy
+
+
+def load_archive(directory, device):
+    opponents = {file.stem: load(file).to(device) for file in sorted(directory.glob("elite-*.pt"))}
+    if not opponents:
+        raise ValueError(f"No opponents found in {directory}")
+    return opponents

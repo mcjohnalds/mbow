@@ -32,29 +32,17 @@ def sample(logits, group_size=1):
     return (logits - noise.repeat_interleave(group_size, dim=0)).argmax(-1)
 
 
-def archer(frames, strafe):
-    obs = frames[:, -1]
-    actions = torch.zeros((len(obs), 5), dtype=torch.long, device=obs.device)
-    actions[:, 0] = 5 if strafe else 4
-    actions[:, 2] = (obs[:, 7] == 1).long()
-    actions[:, 3:] = 3
-    return actions
-
-
 def make_rollout(policy, opponent, group_size=1):
     def decide(frames, other):
         logits = policy(frames)
         action = sample(logits)
-        if isinstance(opponent, Policy):
-            rival = sample(opponent(other), group_size)
-        else:
-            rival = archer(other, opponent == "strafe")
+        rival = sample(opponent(other), group_size)
         logp = logits.log_softmax(-1).gather(-1, action.unsqueeze(-1)).squeeze(-1)
         return action, rival, logp
 
     if policy.bias.is_cuda and group_size > 1:
         decide = CudaGraphModule(decide)
-    local = (policy.local, opponent.local if isinstance(opponent, Policy) else True)
+    local = (policy.local, opponent.local)
     return partial(rollout, decide, policy.bias.device, group_size, local)
 
 
@@ -140,7 +128,17 @@ def validate(policy, opponents):
     return results, points / games
 
 
-def train(path: Path, updates, groups, seed, device, validation, commit=lambda: None, archive=()):
+def train(
+    path: Path,
+    updates,
+    groups,
+    seed,
+    device,
+    validation,
+    commit=lambda: None,
+    archive=(),
+    patience=PATIENCE,
+):
     torch.set_num_threads(2)
     torch.manual_seed(seed)
     rng = random.Random(seed)
@@ -186,12 +184,15 @@ def train(path: Path, updates, groups, seed, device, validation, commit=lambda: 
                 else:
                     stale += 1
                 row.update(score=score, best_update=best_update, stale=stale)
-                if update % 100 == 0 or update == updates or stale >= PATIENCE:
+                finished = update == updates or stale >= patience
+                if update % 100 == 0 or finished:
                     torch.save(checkpoint, path / f"policy-{update}.pt")
+                if finished:
+                    torch.save(checkpoint, path / "policy.pt")
             print(json.dumps(row), flush=True)
             with (path / "metrics.jsonl").open("a") as f:
                 print(json.dumps(row), file=f)
             if check:
                 commit()
-                if stale >= PATIENCE:
+                if finished:
                     break

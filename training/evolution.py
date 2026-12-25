@@ -1,3 +1,4 @@
+import copy
 import json
 import time
 
@@ -45,6 +46,7 @@ class Matches:
     def __init__(self, policy, n, m, games):
         self.n, self.m, self.games = n, m, games
         self.device = policy.bias.device
+        self.action_shape = policy.bias.shape
         width = parameters_to_vector(policy.parameters()).numel()
         self.actors = torch.empty(n, width, device=self.device)
         self.rivals = torch.empty(m, width, device=self.device)
@@ -59,13 +61,14 @@ class Matches:
             return functional_call(policy, params, frames)
 
         def decide(history, noise):
-            frames = history.view(2, 2, n, m, games, HISTORY, 32)
-            actors = frames[0].transpose(0, 1).reshape(n, -1, HISTORY, 32)
-            rivals = frames[1].movedim(2, 0).reshape(m, -1, HISTORY, 32)
-            a = torch.vmap(forward)(self.actors, actors).view(n, 2, m, games, 5, 9)
-            b = torch.vmap(forward)(self.rivals, rivals).view(m, 2, n, games, 5, 9)
+            shape = history.shape[-2:]
+            frames = history.view(2, 2, n, m, games, *shape)
+            actors = frames[0].transpose(0, 1).reshape(n, -1, *shape)
+            rivals = frames[1].movedim(2, 0).reshape(m, -1, *shape)
+            a = torch.vmap(forward)(self.actors, actors).view(n, 2, m, games, *self.action_shape)
+            b = torch.vmap(forward)(self.rivals, rivals).view(m, 2, n, games, *self.action_shape)
             logits = torch.stack((a.transpose(0, 1), b.movedim(0, 2)))
-            return (logits - noise).argmax(-1).byte().view(2, -1, 5)
+            return (logits - noise).argmax(-1).byte().flatten(1, 4)
 
         self.decide = CudaGraphModule(decide) if policy.bias.is_cuda else decide
 
@@ -75,7 +78,9 @@ class Matches:
         self.rivals.copy_(rivals)
         seeds = np.random.default_rng(seed).integers(1, 2**32, (2, 1, m, games), dtype=np.uint32)
         generator = torch.Generator(device=self.device).manual_seed(seed)
-        noise = torch.empty(STEPS, 2, 2, 1 if trace else n // 2, m, games, 5, 9, device=self.device)
+        noise = torch.empty(
+            STEPS, 2, 2, 1 if trace else n // 2, m, games, *self.action_shape, device=self.device
+        )
         noise.exponential_(generator=generator).log_()
         paths = []
         with Arena(seeds.repeat(n, 1).ravel()) as arena:
@@ -128,13 +133,15 @@ def evolve(start, rivals, matches, steps, rng, explore=False):
 
 
 @torch.no_grad()
-def train(path, updates, groups, seed, device, validation, commit=lambda: None):
+def train(
+    path, updates, groups, seed, device, validation=None, commit=lambda: None, patience=PATIENCE
+):
     torch.set_num_threads(2)
-    torch.backends.mha.set_fastpath_enabled(False)
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     path.mkdir(parents=True, exist_ok=False)
     start = time.monotonic()
+    torch.backends.mha.set_fastpath_enabled(False)
     policy = Policy().to(device).eval()
     initial = [parameters_to_vector(Policy().parameters()) for _ in range(SIZE)]
     elites = torch.stack(initial).to(device)
@@ -160,6 +167,12 @@ def train(path, updates, groups, seed, device, validation, commit=lambda: None):
             rivals = torch.cat((elites[:i], elites[i + 1 :]))
             trials.extend(evolve(actor, rivals, exploit, 20, rng))
         elites, chosen, spread = compete(elites, trials)
+        if not validation:
+            validation = {}
+            for i, actor in enumerate(elites):
+                reference = copy.deepcopy(policy)
+                vector_to_parameters(actor.clone(), reference.parameters())
+                validation[f"initial-{i}"] = reference
         results = []
         for i, actor in enumerate(elites):
             vector_to_parameters(actor.clone(), policy.parameters())
@@ -190,5 +203,5 @@ def train(path, updates, groups, seed, device, validation, commit=lambda: None):
         with (path / "metrics.jsonl").open("a") as f:
             print(json.dumps(row), file=f)
         commit()
-        if stale >= PATIENCE:
+        if stale >= patience:
             break

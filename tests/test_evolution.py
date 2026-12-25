@@ -1,4 +1,8 @@
+import json
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
@@ -6,7 +10,14 @@ import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.utils import parameters_to_vector
 
-from training.evolution import Matches, centered_ranks, distance, evolve, select_elites
+from training.evolution import (
+    Matches,
+    centered_ranks,
+    distance,
+    evolve,
+    select_elites,
+    train,
+)
 from training.policy import HISTORY, Policy
 
 
@@ -70,3 +81,19 @@ class EvolutionTest(unittest.TestCase):
         self.assertLess(stronger[-1].item(), 1)
         self.assertEqual(start.item(), 1)
         self.assertEqual(rivals.count_nonzero(), 0)
+
+    def test_plateau_stops_evolution_and_retains_the_best_checkpoint(self):
+        draw = {"bot": {"wins": 0, "losses": 0, "draws": 1}}
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.evolution.SIZE", 3),
+            patch("training.evolution.STEPS", 1),
+            patch("training.evolution.validate", return_value=(draw, 0.5)),
+            redirect_stdout(None),
+        ):
+            path = Path(tmp) / "pool"
+            train(path, 12, 1, 44, "cpu", patience=2)
+            rows = [json.loads(line) for line in (path / "metrics.jsonl").read_text().splitlines()]
+            self.assertEqual([r["stale"] for r in rows], [0, 1, 2])
+            self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 1)
+            self.assertEqual(torch.load(path / "elite-0.pt", weights_only=True)["update"], 3)

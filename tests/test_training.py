@@ -11,10 +11,11 @@ import torch
 from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
-from training.policy import Policy
+from training.policy import Policy, load
 from training.train import (
     GROUP,
     advantages,
+    evaluate,
     make_rollout,
     optimize,
     sample,
@@ -70,7 +71,7 @@ class TrainingTest(unittest.TestCase):
             redirect_stdout(None),
         ):
             path = Path(tmp) / "run"
-            train(path, 400, 1, 42, "cpu", {"bot": Policy()})
+            train(path, 2000, 1, 42, "cpu", {"bot": Policy()})
             rows = [json.loads(line) for line in (path / "metrics.jsonl").read_text().splitlines()]
             checks = [row for row in rows if "eval" in row]
             self.assertEqual([r["update"] for r in checks], list(range(25, 176, 25)))
@@ -78,6 +79,28 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(rows[-1]["update"], 175)
             self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 75)
             self.assertTrue((path / "policy-175.pt").exists())
+
+    def test_improving_run_continues_past_400_until_configured_limit(self):
+        with (
+            TemporaryDirectory() as tmp,
+            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
+            patch("training.train.optimize", return_value=0),
+            patch("training.train.validate", side_effect=[({}, i / 20) for i in range(18)]),
+            redirect_stdout(None),
+        ):
+            path = Path(tmp) / "run"
+            train(path, 431, 1, 42, "cpu", {"bot": Policy()})
+            self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 431)
+
+    def test_training_exports_a_playable_checkpoint(self):
+        with TemporaryDirectory() as tmp, redirect_stdout(None):
+            path = Path(tmp) / "run"
+            train(path, 2, 1, 44, "cpu", {"ref": Policy().eval()})
+            policy = load(path / "policy.pt")
+            self.assertTrue(policy.local)
+            opponents = {"old": Policy(local=False).eval()}
+            record = evaluate(policy, opponents, count=4)["old"]
+            self.assertEqual(sum(record.values()), 8)
 
     def test_grpo_changes_only_the_learner(self):
         policy = Policy().eval()
@@ -95,3 +118,33 @@ class TrainingTest(unittest.TestCase):
         optimize(objective, torch.optim.AdamW(policy.parameters(), weight_decay=0), data)
         self.assertFalse(torch.equal(before, policy.output.weight))
         self.assertTrue(torch.equal(before, opponent.output.weight))
+
+
+class FromScratchTest(unittest.TestCase):
+    def test_evolve_then_train_in_an_empty_directory(self):
+        from torch.nn.attention import SDPBackend, sdpa_kernel
+
+        from training import evolution
+        from training.policy import load_archive
+
+        self.addCleanup(
+            torch.backends.mha.set_fastpath_enabled, torch.backends.mha.get_fastpath_enabled()
+        )
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(evolution, "SIZE", 3),
+            patch.object(evolution, "STEPS", 4),
+            sdpa_kernel(SDPBackend.MATH),
+            redirect_stdout(None),
+        ):
+            archive = Path(tmp) / "opponents"
+            run = Path(tmp) / "learner"
+            evolution.train(archive, 1, 1, 44, "cpu")
+            opponents = load_archive(archive, "cpu")
+            self.assertEqual(len(opponents), 3)
+            train(run, 2, 1, 44, "cpu", opponents, archive=opponents.values())
+            self.assertTrue(load(run / "best.pt").local)
+            self.assertTrue(load(run / "policy.pt").local)
+            row = json.loads((run / "metrics.jsonl").read_text().splitlines()[-1])
+            self.assertEqual(set(row["eval"]), set(opponents))

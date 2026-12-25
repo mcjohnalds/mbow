@@ -36,6 +36,7 @@ const damage=document.getElementById('damage')!
 for(let i=0;i<10;i++) health.append(document.createElement('span'))
 function showHealth(){
   aim.hidden=state[3]===0
+  damage.classList.toggle('dead',state[3]===0)
   health.setAttribute('aria-valuenow',String(state[3]))
   Array.from(health.children).forEach((heart,i)=>{
     heart.className=state[3]>=2*i+2?'full':state[3]===2*i+1?'half':'empty'
@@ -63,7 +64,8 @@ const bow=createBow()
 const {model:bot,pose}=archer()
 scene.add(bot)
 const arrow=arrowModel()
-const arrows=Array.from({length:(state.length-16)/8},()=>{
+const landingAge=new Float32Array((state.length-16)/8)
+const arrows=Array.from({length:landingAge.length},()=>{
   const a=arrow.clone()
   scene.add(a)
   return a
@@ -176,6 +178,10 @@ function tick(){
   sim.step(key('KeyW')-key('KeyS'),key('KeyD')-key('KeyA'),yaw,pitch,
     Number(sprint)+key('Space')*2+Number(draw)*4+sneak*8)
   sim.snapshot()
+  for(let i=0;i<arrows.length;i++){
+    const o=16+i*8
+    if(state[o+6]===2&&prev[o+6]!==2) landingAge[i]=state[o+7]
+  }
   const distance=Math.hypot(state[0]-prev[0],state[2]-prev[2])
   stride+=distance*.6*Math.PI
   const amplitude=state[1]===0?Math.min(.1,distance):0
@@ -186,7 +192,7 @@ function tick(){
   soundTick(state,prev,yaw)
   if(state[3]<prev[3]){
     showHealth()
-    damage.animate([{opacity:1},{opacity:0}],340)
+    damage.animate([{opacity:1,offset:0}],340)
   }
   if(result.hidden&&(state[3]===0||state[11]===0)){
     if(state[3]===0) draw=false
@@ -242,6 +248,10 @@ function frame(now:number){
     else a.position.fromArray(state,o)
     if(kind===3) a.position.add(bot.position)
     a.quaternion.setFromUnitVectors(forward,velocity.fromArray(state,o+3).normalize())
+    if(kind===2){
+      const t=(state[o+7]-landingAge[i]+alpha)*dt/.35
+      if(t<1) a.rotateY(.16*Math.sin(6*Math.PI*t)*(1-t)**2)
+    }
   })
   screenPos.copy(bot.position)
   screenPos.y+=2.1-.3*lerp(14)

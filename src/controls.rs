@@ -39,7 +39,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
     let arrow = game
         .arrows
         .iter()
-        .filter(|a| a.state == 1 && a.owner != side)
+        .filter(|a| a.state == 1 && a.owner != side && a.in_arena())
         .min_by_key(|a| a.age);
     if local {
         let wall = |dx: f32, dz: f32| {

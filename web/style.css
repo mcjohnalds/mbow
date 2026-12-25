@@ -30,6 +30,7 @@ kbd{font:inherit;color:#ffcf70}
   #look{margin-top:.2em;padding-top:.2em}
 }
 #damage{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 35%,#cb1515b0);opacity:0}
+#damage.dead{background-color:#cb151530;opacity:.4}
 #health{display:flex;position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);gap:3px;filter:drop-shadow(0 3px #1c18238a);pointer-events:none}
 #health span{width:clamp(20px,2vw,32px);aspect-ratio:1;background:#241522;clip-path:polygon(0 11%,11% 11%,11% 0,44% 0,44% 11%,56% 11%,56% 0,89% 0,89% 11%,100% 11%,100% 56%,89% 56%,89% 67%,78% 67%,78% 78%,67% 78%,67% 89%,56% 89%,56% 100%,44% 100%,44% 89%,33% 89%,33% 78%,22% 78%,22% 67%,11% 67%,11% 56%,0 56%)}
 #health span:before{content:"";display:block;width:100%;height:100%;clip-path:inherit;transform:scale(.78);background:#59404c}

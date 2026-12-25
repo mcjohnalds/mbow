@@ -58,9 +58,10 @@ export function bowModel(stage=0) {
     shaft.box(-1,-.6,0,2,1.2,.8,0xe2ddc9)
     shaft.box(-2,-.7,0,.5,1.4,.9,0x8d826f)
     for(let i=0;i<4;i++){
-      const height=[.8,1.7,2.6,1.2][i]
-      shaft.box(-20+i*.8,-height/2,0,.8,height,.8,0x392d2b)
-      shaft.box(-20+i*.8,-height/2+.2,.42,.8,height-.4,.12,i===2?0x888c87:0xd9d7c8)
+      const width=.6*(i+1)
+      const x=-18-(3.5-i)*1.1
+      shaft.box(x,-width/2,0,1.1,width,width*.35,0x392d2b)
+      shaft.box(x,-width/2+.2,width*.175,1.1,width-.4,.12,i===3?0x888c87:0xd9d7c8)
     }
     const arrow=shaft.build()
     arrow.rotation.set(0,Math.atan(.65/nock),0)

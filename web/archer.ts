@@ -121,8 +121,11 @@ export function archer() {
 
 export function arrowModel(){
   const b=new Blocks()
-  b.box(0,-.018,-.43,.036,.036,.83,0xaf7540)
-  b.box(0,-.045,-.065,.09,.09,.13,0x404759)
+  b.box(0,-.018,-.5,.036,.036,.69,0xaf7540)
+  for(let i=0;i<4;i++){
+    const width=.026*(i+1)
+    b.box(0,-width/2,-.02-.04*i,width,width,.04,0x555e70)
+  }
   b.box(0,-.06,-.78,.02,.12,.18,0xfff3d2)
   b.box(0,-.01,-.78,.12,.02,.18,0xfff3d2)
   return b.build(false)

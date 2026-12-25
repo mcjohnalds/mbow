@@ -276,6 +276,10 @@ pub struct Arrow {
 }
 
 impl Arrow {
+    fn in_arena(&self) -> bool {
+        self.pos.0.abs() <= WIDTH && self.pos.2.abs() <= DEPTH
+    }
+
     fn contact(&self, bounds: Block, limit: f32) -> Option<Vec3> {
         let p = self.pos;
         let d = self.velocity;
@@ -370,6 +374,7 @@ impl Duel {
             let target = &mut self.players[1 - arrow.owner];
             if can_hit
                 && target.health > 0
+                && arrow.in_arena()
                 && let Some(point) = arrow.contact(target.bounds(), impact)
             {
                 if target.hit(arrow.damage(&mut self.rng), d) {
@@ -388,9 +393,6 @@ impl Duel {
                 arrow.pos = p + d;
                 arrow.velocity = arrow.velocity * 0.99;
                 arrow.velocity.1 -= 0.05;
-                if arrow.pos.0.abs() > WIDTH || arrow.pos.2.abs() > DEPTH {
-                    arrow.state = 0;
-                }
             }
         }
     }

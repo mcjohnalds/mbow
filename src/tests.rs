@@ -92,6 +92,27 @@ fn arrows_pass_through_either_winner_and_land_after_the_duel() {
 }
 
 #[test]
+fn missed_shots_keep_flying_beyond_the_arena() {
+    for velocity in [Vec3(2., 0., 0.), Vec3(0., 0., -2.)] {
+        let mut g = Duel::default();
+        g.arrows[0] = Arrow {
+            state: 1,
+            pos: Vec3(0., 6., 0.),
+            velocity,
+            ..Arrow::default()
+        };
+        run(&mut g, IDLE, 10);
+        let arrow = g.arrows[0];
+        assert!(!arrow.in_arena());
+        assert_eq!(arrow.state, 1);
+        assert_eq!(&controls::observe(&g, 1, true)[26..], &[0.; 6]);
+        run(&mut g, IDLE, 10);
+        assert_eq!(g.arrows[0].state, 2);
+        assert!(g.arrows[0].pos.1.abs() < 0.001);
+    }
+}
+
+#[test]
 fn arrow_drops_and_sticks() {
     let mut g = Duel::default();
     run(&mut g, Action { draw: true, ..IDLE }, 8);

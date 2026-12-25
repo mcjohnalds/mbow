@@ -2,6 +2,10 @@
 
 [Play mbow](https://mcjohnalds.github.io/mbow/) against a transformer trained through self-play. The game and bot run entirely in your browser.
 
+[![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)](https://mcjohnalds.github.io/mbow/demo.mp4)
+
+[Watch the 10-second demo with sound](https://mcjohnalds.github.io/mbow/demo.mp4)
+
 ## Setup
 
 Install Node.js 24. Use rustup to install Rust. Run all commands from the repository root.

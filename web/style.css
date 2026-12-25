@@ -2,7 +2,9 @@ body{margin:0;overflow:hidden;background:#88ccfa;user-select:none;font:clamp(17p
 canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
 #aim,#name{position:fixed;pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%)}
 #aim{width:24px;height:24px;background:linear-gradient(white,white) center/4px 100% no-repeat,linear-gradient(white,white) center/100% 4px no-repeat;mix-blend-mode:difference}
-#name{transform:translate(-50%,-100%);background:#0005;font-size:.9rem;text-shadow:none;padding:0 .28em;white-space:nowrap}
+#name{transform:translate(-50%,-100%);min-width:86px;text-align:center;font-size:22px;line-height:1.1;padding-bottom:4px}
+#enemy-health{height:8px;border:3px solid #1e1726;background:#5c4148}
+#enemy-health span{display:block;height:100%;background:linear-gradient(#ff9482 3px,#ff4544 3px)}
 #result{position:fixed;top:22%;width:100%;text-align:center;pointer-events:none}
 #menu[hidden],#menu [hidden],body:has(#menu:not([hidden])) :is(#aim,#result),#home:has(#paused:not([hidden])) #logo{display:none}
 #menu{position:fixed;inset:0;display:flex;overflow:auto;text-align:center;background:radial-gradient(ellipse at 50% 38%,transparent,#16142b55),linear-gradient(transparent 35%,#18132766);backdrop-filter:blur(2px)}

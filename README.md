@@ -1,6 +1,8 @@
 # mbow
 
-[Play in your browser](https://mcjohnalds.github.io/mbow/) against a transformer trained through self-play.
+AI for Minecraft bow duels.
+
+[Play in browser](https://mcjohnalds.github.io/mbow/).
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 
@@ -8,7 +10,7 @@
 
 ## Run locally
 
-Requires Node.js 24 and [Rust](https://rustup.rs/). Includes a trained bot.
+Requires Node.js 24 and Rust.
 
 ```
 rustup target add wasm32-unknown-unknown
@@ -18,7 +20,7 @@ npm run dev
 
 ## Train
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and sign in to Modal once. Use a unique run name for each paid GPU run.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and sign in to Modal. Use a unique run name for each GPU run.
 
 ```
 uvx modal@1.7.1 token new --activate --verify
@@ -28,10 +30,8 @@ npm run export-bot runs/duel-01/best.pt
 
 Export replaces `sim/src/policy.bin`. Restart the dev server to play. [Training guide](training/README.md)
 
-## Deploy to GitHub Pages
+## Deploy
 
 ```
 npm run deploy
 ```
-
-After the first deploy, select **Settings → Pages → Deploy from a branch → gh-pages → / (root)**.

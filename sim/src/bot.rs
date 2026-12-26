@@ -51,7 +51,23 @@ struct Policy {
     reference: [f32; 5],
 }
 
-static POLICY: Policy = unsafe { std::mem::transmute(*include_bytes!("policy.bin")) };
+thread_local! {
+    static POLICY: std::cell::RefCell<Policy> = const {
+        std::cell::RefCell::new(unsafe { std::mem::transmute(*include_bytes!("policy.bin")) })
+    };
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn policy_ptr() -> *mut u8 {
+    POLICY.with(|policy| policy.as_ptr().cast())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn policy_len() -> usize {
+    size_of::<Policy>()
+}
 
 fn softmax<const N: usize>(x: [f32; N]) -> [f32; N] {
     let peak = x.into_iter().fold(f32::NEG_INFINITY, f32::max);
@@ -106,14 +122,16 @@ impl Bot {
 
     pub(super) fn act(&mut self, game: &Duel) -> Action {
         if game.ticks.is_multiple_of(3) {
-            let obs = observe(game, 1, POLICY.local != 0);
-            if game.ticks == 0 {
-                self.frames.fill(obs);
-            } else {
-                self.frames.rotate_left(1);
-                self.frames[3] = obs;
-            }
-            let logits = POLICY.logits(&self.frames);
+            let logits = POLICY.with_borrow(|policy| {
+                let obs = observe(game, 1, policy.local != 0);
+                if game.ticks == 0 {
+                    self.frames.fill(obs);
+                } else {
+                    self.frames.rotate_left(1);
+                    self.frames[3] = obs;
+                }
+                policy.logits(&self.frames)
+            });
             let decision: Decision = from_fn(|head| {
                 let mut roll = self.rng.next() as f64 / 4294967296.;
                 let probs = softmax(logits.as_chunks::<9>().0[head]);
@@ -141,10 +159,12 @@ impl Bot {
 #[test]
 fn exported_policy_matches_pytorch() {
     let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / 64. - 1.));
-    let result = POLICY.logits(&frames);
-    for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(POLICY.reference) {
-        assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
-    }
+    POLICY.with_borrow(|policy| {
+        let result = policy.logits(&frames);
+        for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
+            assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
+        }
+    });
 }
 
 #[test]

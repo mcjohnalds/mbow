@@ -11,6 +11,8 @@ interface Simulation {
   step(forward:number,right:number,yaw:number,pitch:number,keys:number):void
   reset(seed:number):void
   cancel_draw():void
+  policy_ptr():number
+  policy_len():number
   tick_rate():number
   snapshot():number
   snapshot_len():number
@@ -91,7 +93,61 @@ let fov=70,prevFov=70,drawAge=0
 let sprintWindow=0,clock=performance.now()
 let deathTicks=0
 
+let restart=0
+let opponent=''
+function labelBot(){
+  button.textContent=(paused.hidden?'Play':'Resume')+opponent
+}
+if(new URLSearchParams(location.search).has('bots')){
+  const response=await fetch('./bots.bin',{cache:'no-store'})
+  const bots=new Uint8Array(await response.arrayBuffer())
+  const size=sim.policy_len()
+  const count=(bots.length-1)/size
+  if(!response.ok||!Number.isInteger(count)||bots[0]>=count) throw Error('Invalid bot roster')
+  const choices=document.getElementById('choices')!
+  const roster=Array.from({length:count},(_,i)=>{
+    const item=document.createElement('button')
+    item.textContent=String(i)
+    item.setAttribute('aria-label','Bot '+i)
+    item.onclick=()=>switchBot(i)
+    choices.append(item)
+    return item
+  })
+  let current=-1
+  function switchBot(i:number){
+    if(current===i) return
+    current=i
+    const offset=1+i*size
+    new Uint8Array(sim.memory.buffer,sim.policy_ptr(),size).set(bots.subarray(offset,offset+size))
+    roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
+    const name='Bot '+i
+    document.getElementById('identity')!.textContent=name
+    document.title='mbow · '+name
+    enemyHealth.setAttribute('aria-label',name+' health')
+    opponent=' against '+name
+    paused.hidden=true
+    labelBot()
+    reset()
+  }
+  document.getElementById('roster')!.hidden=false
+  document.getElementById('github')!.hidden=true
+  document.getElementById('hint')!.hidden=false
+  home.classList.add('selecting')
+  switchBot(bots[0])
+  window.addEventListener('keydown',e=>{
+    if(!controls.hidden||e.altKey||e.metaKey||e.ctrlKey) return
+    if(e.code!=='ArrowRight'&&e.code!=='ArrowLeft') return
+    e.preventDefault()
+    if(!e.repeat) switchBot((current+(e.code==='ArrowRight'?1:-1)+count)%count)
+  })
+}else{
+  reset()
+  labelBot()
+}
 function reset(){
+  clearTimeout(restart)
+  landingAge.fill(0)
+  damage.getAnimations().forEach(a=>a.cancel())
   resetSteps()
   accumulator=0
   deathTicks=0
@@ -128,7 +184,7 @@ document.addEventListener('pointerlockchange',()=>{
     sim.cancel_draw()
     sim.snapshot()
     paused.hidden=false
-    button.textContent='Resume'
+    labelBot()
   }
 })
 window.addEventListener('blur',()=>{
@@ -202,7 +258,7 @@ function tick(){
     if(state[3]===state[11]) result.textContent='Draw'
     else result.textContent=state[3]>0?'You win!':'You lost'
     result.hidden=false
-    setTimeout(reset,2000)
+    restart=window.setTimeout(reset,2000)
   }
 }
 
@@ -275,8 +331,6 @@ function frame(now:number){
   if(playing&&state[3]>0) bow(renderer,camera.aspect,drawAge>0?drawAge-1+alpha:0,sway,rise)
   requestAnimationFrame(frame)
 }
-reset()
 frame(clock)
-button.textContent='Play'
 button.disabled=false
 options.disabled=false

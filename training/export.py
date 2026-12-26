@@ -1,3 +1,5 @@
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -6,11 +8,11 @@ import torch
 from .policy import load
 
 
-def export(checkpoint):
+def encode(checkpoint):
     policy = load(checkpoint)
     encoder = policy.encoder
     attention = encoder.self_attn
-    with Path("sim/src/policy.bin").open("wb") as file:
+    with io.BytesIO() as file:
 
         def write(*tensors):
             file.writelines(tensor.detach().numpy().astype("<f4").tobytes() for tensor in tensors)
@@ -29,6 +31,21 @@ def export(checkpoint):
         file.write(int(policy.local).to_bytes(4, "little"))
         frames = torch.arange(128).view(1, 4, 32) / 64 - 1
         write(policy(frames).flatten()[[6, 9, 18, 30, 38]])
+        return file.getvalue()
+
+
+def export(checkpoint):
+    path = Path(checkpoint)
+    if path.is_dir():
+        row = json.loads((path / "metrics.jsonl").read_text().splitlines()[-1])
+        folder = path / f"round-{row['round']}"
+        bots = [encode(folder / f"{i}.pt") for i in range(len(row["scores"]))]
+        winner = row["winner"]
+        Path("web/public/bots.bin").write_bytes(bytes([winner]) + b"".join(bots))
+        policy = bots[winner]
+    else:
+        policy = encode(path)
+    Path("sim/src/policy.bin").write_bytes(policy)
 
 
 if __name__ == "__main__":

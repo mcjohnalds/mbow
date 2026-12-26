@@ -88,3 +88,26 @@ test('a loss keeps focus and health visible until the next duel starts automatic
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible()
 })
+
+test('only ?bots enables manual opponent selection', async ({page})=>{
+  const rosters:string[]=[]
+  page.on('request',request=>{
+    if(request.url().endsWith('/bots.bin')) rosters.push(request.url())
+  })
+  await page.goto('/?bot=2')
+  await expect(page.getByRole('button',{name:'Play'})).toBeEnabled()
+  await expect(page.locator('#roster')).toBeHidden()
+  expect(rosters).toHaveLength(0)
+  await page.goto('/?bots')
+  const choices=page.locator('#choices button')
+  await expect(choices).toHaveCount(16)
+  expect(rosters).toHaveLength(1)
+  await choices.first().click()
+  await page.keyboard.press('ArrowLeft')
+  await expect(choices.last()).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('#play')).toHaveText('Play against Bot 15')
+  await page.keyboard.press('ArrowRight')
+  await expect(choices.first()).toHaveAttribute('aria-pressed','true')
+  await expect(page).toHaveURL(/\?bots$/)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+})

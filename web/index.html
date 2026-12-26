@@ -10,7 +10,7 @@
   <canvas id="game"></canvas>
   <div id="aim"></div>
   <div id="name" hidden>
-    Terminator
+    <span id="identity">Terminator</span>
     <div id="enemy-health" role="meter" aria-label="Terminator health" aria-valuemin="0" aria-valuemax="20"><span></span></div>
   </div>
   <div id="damage"></div>
@@ -20,6 +20,9 @@
     <div id="home">
       <img id="logo" src="/mbow.svg" alt="mbow" draggable="false">
       <h1 id="paused" hidden>Paused</h1>
+      <div id="roster" hidden>
+        <div id="choices"></div>
+      </div>
       <button disabled id="play">Loading...</button>
       <button disabled id="options">Controls</button>
       <a id="github" href="https://github.com/mcjohnalds/mbow" target="_blank" rel="noopener">
@@ -28,6 +31,7 @@
           <path d="M2 0h7v7H7V4H6v1H5v1H4v1H3v1H2v1H0V7h1V6h1V5h1V4h1V3h1V2H2Z"/>
         </svg>
       </a>
+      <div id="hint" hidden>← &nbsp; Switch bots &nbsp; →</div>
     </div>
     <div id="controls" hidden>
       <h1>Controls</h1>

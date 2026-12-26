@@ -52,3 +52,33 @@ unsafe extern "C" fn step_batch(
             *right = observe(game, 1, local_second);
         });
 }
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn trajectory_frame(
+    batch: *const Vec<Duel>,
+    side: usize,
+    out: *mut [[f32; 9]; 2],
+) {
+    let games = unsafe { &*batch };
+    let out = unsafe { std::slice::from_raw_parts_mut(out, games.len()) };
+    let sign = if side == 0 { 1. } else { -1. };
+    for (game, frame) in games.iter().zip(out) {
+        for (state, i) in frame.iter_mut().zip([side, 1 - side]) {
+            let p = &game.players[i];
+            let (v, age) = game.last_shot[i].map_or((Vec3::default(), -1.), |(v, tick)| {
+                (v, (game.ticks - tick) as f32 / HZ as f32)
+            });
+            *state = [
+                sign * p.pos.0 / WIDTH,
+                p.pos.1,
+                sign * p.pos.2 / DEPTH,
+                p.draw_ticks as f32 / DRAW_TICKS as f32,
+                p.health as f32 / 20.,
+                sign * v.0 / 3.,
+                v.1 / 3.,
+                sign * v.2 / 3.,
+                age,
+            ];
+        }
+    }
+}

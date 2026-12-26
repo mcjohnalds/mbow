@@ -13,6 +13,8 @@ def load_library():
     lib.create_batch.restype = c.c_void_p
     lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p, c.c_bool, c.c_bool]
     lib.step_batch.restype = None
+    lib.trajectory_frame.argtypes = [c.c_void_p, c.c_size_t, c.c_void_p]
+    lib.trajectory_frame.restype = None
     lib.free_batch.argtypes = [c.c_void_p]
     lib.free_batch.restype = None
     return lib
@@ -50,3 +52,10 @@ class Arena:
             *(local or self.local),
         )
         return obs
+
+    def trajectory_frame(self, side):
+        if not self.batch or side not in (0, 1):
+            raise ValueError("Expected an active arena and side 0 or 1")
+        frame = torch.empty((self.n, 18), dtype=torch.float32, device="cpu")
+        lib.trajectory_frame(self.batch, side, frame.data_ptr())
+        return frame

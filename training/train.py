@@ -47,8 +47,9 @@ def make_rollout(policy, opponent, group_size=1):
 
 
 @torch.no_grad()
-def rollout(decide, device, group_size, local, seeds, side, steps=STEPS):
+def rollout(decide, device, group_size, local, seeds, side, steps=STEPS, sequences=False):
     records = []
+    trajectory = []
     with Arena(seeds, local if side == 0 else local[::-1]) as arena:
         obs = arena.step()
         history = obs.to(device).unsqueeze(2).expand(-1, -1, HISTORY, -1)
@@ -60,8 +61,10 @@ def rollout(decide, device, group_size, local, seeds, side, steps=STEPS):
             if group_size > 1:
                 records.append((frames, action, logp, alive))
             obs = arena.step(pair.byte())
+            if sequences:
+                trajectory.append(arena.trajectory_frame(side))
             alive = (obs[:, :, 6] > 0).all(0)
-            if not alive.any():
+            if not sequences and not alive.any():
                 break
             history = torch.cat([history[:, :, 1:], obs.to(device).unsqueeze(2)], dim=2)
 
@@ -77,7 +80,6 @@ def rollout(decide, device, group_size, local, seeds, side, steps=STEPS):
     if not records:
         return stats
     reward = win.float() - loss.float() + own - enemy
-    advantage = advantages(reward, group_size)
     frames, actions, logp, alive = (torch.cat(col) for col in zip(*records))
     valid = alive.to(device)
     firing = (actions[:, 2] != 0) & (frames[:, -1, 7] > 0)
@@ -89,11 +91,23 @@ def rollout(decide, device, group_size, local, seeds, side, steps=STEPS):
             "actions": actions,
             "old": logp,
             "mask": mask,
-            "advantage": advantage.to(device).repeat(len(records))[:, None, None],
         },
         batch_size=[len(valid)],
     )
+    if sequences:
+        data["valid"] = valid
+        data["trajectory"] = torch.cat(trajectory).to(device)
+        return data.view(len(records), -1).transpose(0, 1), reward.to(device)
+    advantage = advantages(reward, group_size)
+    data["advantage"] = advantage.to(device).repeat(len(records))[:, None, None]
     return data[valid], stats
+
+
+def grpo(policy):
+    objective = GRPOLoss(policy, entropy_coeff=0.003, masking_strategy="generic")
+    objective.set_keys(action="actions", sample_log_prob="old")
+    optimizer = torch.optim.AdamW(policy.parameters(), lr=0.0006, fused=policy.bias.is_cuda)
+    return objective, optimizer
 
 
 def optimize(objective, optimizer, data):
@@ -158,9 +172,7 @@ def train(
     sources = [source for source in (pool, list(archive), peers) if source] if peers else []
     best_score = -1
     stale = 0
-    objective = GRPOLoss(policy, entropy_coeff=0.003, masking_strategy="generic")
-    objective.set_keys(action="actions", sample_log_prob="old")
-    optimizer = torch.optim.AdamW(policy.parameters(), lr=0.0006, fused=policy.bias.is_cuda)
+    objective, optimizer = grpo(policy)
     path.mkdir(parents=True, exist_ok=False)
     start = time.monotonic()
     for update in range(1, updates + 1):

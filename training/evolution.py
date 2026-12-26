@@ -72,14 +72,15 @@ class Matches:
 
         self.decide = CudaGraphModule(decide) if policy.bias.is_cuda else decide
 
-    def __call__(self, actors, rivals, seed, trace=False):
+    def __call__(self, actors, rivals, seed, trace=False, pairwise=False):
         n, m, games = self.n, self.m, self.games
         self.actors.copy_(actors)
         self.rivals.copy_(rivals)
         seeds = np.random.default_rng(seed).integers(1, 2**32, (2, 1, m, games), dtype=np.uint32)
         generator = torch.Generator(device=self.device).manual_seed(seed)
+        shared = trace or pairwise
         noise = torch.empty(
-            STEPS, 2, 2, 1 if trace else n // 2, m, games, *self.action_shape, device=self.device
+            STEPS, 2, 2, 1 if shared else n // 2, m, games, *self.action_shape, device=self.device
         )
         noise.exponential_(generator=generator).log_()
         paths = []
@@ -87,7 +88,7 @@ class Matches:
             obs = swap_second_half(arena.step())
             history = obs.to(self.device).unsqueeze(2).expand(-1, -1, HISTORY, -1).contiguous()
             for draw in noise:
-                if not trace:
+                if not shared:
                     draw = draw.repeat(1, 1, 2, 1, 1, 1, 1)
                 actions = self.decide(history, draw)
                 inputs = swap_second_half(actions.cpu())
@@ -98,7 +99,11 @@ class Matches:
                 history = torch.cat((history[:, :, 1:], obs.to(self.device).unsqueeze(2)), 2)
         alive = (obs[:, :, 6] > 0).float()
         points = 0.5 + (alive[0] - alive[1]) * 0.5
-        scores = points.view(2, n, -1).mean((0, 2))
+        scores = (
+            points.view(2, n, m, games).mean((0, 3))
+            if pairwise
+            else points.view(2, n, -1).mean((0, 2))
+        )
         if trace:
             paths = torch.stack(paths).view(STEPS, 2, n, -1, 8).movedim(2, 0).reshape(n, -1, 8)
         return scores, paths

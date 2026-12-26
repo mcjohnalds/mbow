@@ -314,6 +314,8 @@ pub struct Duel {
     pub players: [Archer; 2],
     pub arrows: [Arrow; SLOTS],
     pub ticks: u32,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_shot: [Option<(Vec3, u32)>; 2],
     next: usize,
     rng: Random,
 }
@@ -324,6 +326,8 @@ impl Default for Duel {
             players: [Archer::spawn(SPAWN_Z), Archer::spawn(-SPAWN_Z)],
             arrows: [Arrow::default(); SLOTS],
             ticks: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            last_shot: [None; 2],
             next: 0,
             rng: Random(0x5134bb79),
         }
@@ -350,6 +354,10 @@ impl Duel {
                 continue;
             }
             if let Some(arrow) = self.players[i].shoot(a, i, &mut self.rng) {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.last_shot[i] = Some((arrow.velocity, self.ticks));
+                }
                 self.arrows[self.next] = arrow;
                 self.next = (self.next + 1) % SLOTS;
             }

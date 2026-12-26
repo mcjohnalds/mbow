@@ -37,7 +37,7 @@ For a separate validation panel, pass `--validation run-a/best.pt,run-b/best.pt`
 
 ## League training
 
-The browser bot came from an eight-bot league with 80 evolved opponents and two rounds of exploiters. The basic training command above runs a single learner.
+The previous browser bot came from an eight-bot league with 80 evolved opponents and two rounds of exploiters. The basic training command above runs a single learner.
 
 Use the local setup below and an evolved archive available in both `runs/` and the Modal volume.
 
@@ -51,6 +51,30 @@ Eight diverse starters train in parallel by default. Each update samples the ori
 For a cheaper run, add `--bots 4 --patience 2`. This trains four starters, stops each after two checks without improvement, and uses four exploiters in each of the two rounds.
 
 A round robin and optional `--validation` opponents select the champion. Two rounds of main exploiters follow. Use `--history` to add opponents for the champion. Both flags take space-separated checkpoint paths relative to the volume. The final checkpoint is `runs/league-new-counter/round-2/main/best.pt` if both rounds find successful exploiters.
+
+## Rotating population
+
+The current browser bot won the final tournament at 1,000 updates. After local setup, run a short pilot from scratch.
+
+```
+.venv/bin/python -m training.rotation rotation-new
+```
+
+Sixteen random bots train from scratch with GRPO. Bot 0 starts as champion. Each round freezes the opponents. Twelve generalists (including the champion) sample two different peers per update and split their games evenly between them. Four exploiters face only the champion. Every 25 updates, exploiters that score above 50% or go four checks without improvement rejoin the generalists. Once all four finish, a round robin picks the next champion and four different non-champions take their turn.
+
+A shared transformer (64 dimensions, four heads per layer) embeds entire duels. Every 150 ms it sees both players' positions, bow draw, health, most recent arrow launch velocities, and time since firing. It uses the game state after each decision, including the last one. The policy inputs stay the same. The default encoder has three layers and standardizes each feature across valid timesteps in the batch. Use `--layers 1 --no-normalize` for the simpler variant.
+
+The encoder compares each duel with each bot's mean embedding from the opposite half of the batch. It learns the correct identities after scoring the batch. GRPO adds `--weight` (default 1) times the log probability of the correct identity to the competitive reward before group normalization. Set `--weight 0` for a control run. Each update discards its games. The bots and encoder keep their weights across rounds. Tournament scores only count wins and half credit for draws.
+
+The pilot caps training at `--updates 50` per bot across all rounds with `--groups 16` groups of eight games per update. Choose an even group count. Increase the cap for longer runs. Training stops after `--patience 4` consecutive rounds where the winner fails to beat the previous frozen champion. The same patience controls exploiter stopping. At the cap, a final tournament picks a winner even if exploiters are still training. Playtest `runs/rotation-new/best.pt`.
+
+To keep training the same population, start a new round from the last tournament. The run inherits the encoder settings. Older action-based encoders require a fresh run. This carries over bot and encoder weights, the champion, the rotation order, and plateau checks. Optimizers start fresh. Use a new seed and set the total update cap, including earlier updates.
+
+```
+.venv/bin/python -m training.rotation rotation-125 --from-run runs/rotation-new --updates 125 --seed 45
+.venv/bin/python -m training.rotation rotation-200 --from-run runs/rotation-125 --updates 200 --seed 46
+.venv/bin/python -m training.rotation rotation-1000 --from-run runs/rotation-200 --updates 1000 --seed 47
+```
 
 ## Main exploiters
 
@@ -67,7 +91,7 @@ Each round trains one exploiter per start in parallel against the frozen champio
 ```
 ~/.cargo/bin/cargo build --manifest-path sim/Cargo.toml --locked --release --lib
 uv venv --python 3.12
-uv pip install -r training/requirements.txt
+uv pip install -r training/requirements.txt modal==1.7.1
 .venv/bin/python -m unittest discover -s training/tests
 .venv/bin/python -m training.evaluate runs/duel-new/best.pt runs/duel-new-opponents/elite-*.pt
 ```

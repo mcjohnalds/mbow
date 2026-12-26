@@ -51,16 +51,28 @@ struct Policy {
     reference: [f32; 5],
 }
 
+const FINALISTS: usize = 3;
+const DECISION_TICKS: u32 = 3;
+
+const fn tournament_finalists() -> [Policy; FINALISTS] {
+    let (ids, data) = include_bytes!("../../web/public/bots.bin").split_at(FINALISTS);
+    let (bots, extra) = data.as_chunks::<{ size_of::<Policy>() }>();
+    assert!(extra.is_empty() && bots.len() == 16);
+    let [a, b, c] = [ids[0] as usize, ids[1] as usize, ids[2] as usize];
+    assert!(a != b && b != c && a != c);
+    unsafe { std::mem::transmute([bots[a], bots[b], bots[c]]) }
+}
+
 thread_local! {
-    static POLICY: std::cell::RefCell<Policy> = const {
-        std::cell::RefCell::new(unsafe { std::mem::transmute(*include_bytes!("policy.bin")) })
+    static POLICIES: std::cell::RefCell<[Policy; FINALISTS]> = const {
+        std::cell::RefCell::new(tournament_finalists())
     };
 }
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
 pub extern "C" fn policy_ptr() -> *mut u8 {
-    POLICY.with(|policy| policy.as_ptr().cast())
+    POLICIES.with(|policies| policies.as_ptr().cast())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -106,23 +118,39 @@ impl Policy {
 pub(super) struct Bot {
     frames: [Observation; 4],
     rng: Random,
+    policy: usize,
+    next_switch: u32,
     action: Action,
     redraw: bool,
 }
 
 impl Bot {
-    pub(super) fn new(seed: u32) -> Self {
+    pub(super) fn new(seed: u32, fixed: bool) -> Self {
         Self {
             frames: [[0.; 32]; 4],
             rng: Random((seed ^ 0xbc8ec817).max(1)),
+            policy: 0,
+            next_switch: if fixed { u32::MAX } else { 0 },
             action: Action::default(),
             redraw: false,
         }
     }
 
+    fn switch_policy(&mut self, ticks: u32) {
+        let choices = if ticks == 0 { FINALISTS } else { FINALISTS - 1 };
+        self.policy = (self.policy + 1 + self.rng.next() as usize % choices) % FINALISTS;
+        let min = (2 * HZ).div_ceil(DECISION_TICKS);
+        let max = 5 * HZ / DECISION_TICKS;
+        self.next_switch = ticks + (min + self.rng.next() % (max - min + 1)) * DECISION_TICKS;
+    }
+
     pub(super) fn act(&mut self, game: &Duel) -> Action {
-        if game.ticks.is_multiple_of(3) {
-            let logits = POLICY.with_borrow(|policy| {
+        if game.ticks.is_multiple_of(DECISION_TICKS) {
+            if game.ticks >= self.next_switch && !game.finished() {
+                self.switch_policy(game.ticks);
+            }
+            let logits = POLICIES.with_borrow(|policies| {
+                let policy = &policies[self.policy];
                 let obs = observe(game, 1, policy.local != 0);
                 if game.ticks == 0 {
                     self.frames.fill(obs);
@@ -159,12 +187,45 @@ impl Bot {
 #[test]
 fn exported_policy_matches_pytorch() {
     let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / 64. - 1.));
-    POLICY.with_borrow(|policy| {
-        let result = policy.logits(&frames);
-        for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
-            assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
+    POLICIES.with_borrow(|policies| {
+        for policy in policies {
+            let result = policy.logits(&frames);
+            for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
+                assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
+            }
         }
     });
+}
+
+#[test]
+fn rotating_and_manual_opponents() {
+    let game = Duel::default();
+    let mut starts = [false; FINALISTS];
+    for seed in 1..=64 {
+        let mut bot = Bot::new(seed, false);
+        bot.act(&game);
+        starts[bot.policy] = true;
+    }
+    assert!(starts.into_iter().all(|seen| seen));
+
+    for fixed in [false, true] {
+        let mut game = Duel::default();
+        let mut bot = Bot::new(7, fixed);
+        let mut last = 0;
+        for tick in 0..20 * HZ {
+            let previous = bot.policy;
+            let action = bot.act(&game);
+            if fixed {
+                assert_eq!(bot.policy, 0);
+            } else if tick != 0 && previous != bot.policy {
+                assert!((2 * HZ..=5 * HZ).contains(&(tick - last)));
+                last = tick;
+            } else {
+                assert!(tick - last < 5 * HZ);
+            }
+            game.advance([Action::default(), action], false);
+        }
+    }
 }
 
 #[test]
@@ -175,7 +236,7 @@ fn trained_bot_defeats_stationary_archer() {
             rng: Random(seed),
             ..Duel::default()
         };
-        let mut bot = Bot::new(seed);
+        let mut bot = Bot::new(seed, false);
         while !game.finished() && game.ticks < HZ * 12 {
             let player = Action {
                 draw: game.ticks >= 2 * HZ,

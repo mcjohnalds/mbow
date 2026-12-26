@@ -9,7 +9,7 @@ import { archer, arrowModel } from './archer'
 interface Simulation {
   memory: WebAssembly.Memory
   step(forward:number,right:number,yaw:number,pitch:number,keys:number):void
-  reset(seed:number):void
+  reset(seed:number,fixed:boolean):void
   cancel_draw():void
   policy_ptr():number
   policy_len():number
@@ -98,11 +98,13 @@ let opponent=''
 function labelBot(){
   button.textContent=(paused.hidden?'Play':'Resume')+opponent
 }
-if(new URLSearchParams(location.search).has('bots')){
+const selecting=new URLSearchParams(location.search).has('bots')
+if(selecting){
   const response=await fetch('./bots.bin',{cache:'no-store'})
   const bots=new Uint8Array(await response.arrayBuffer())
   const size=sim.policy_len()
-  const count=(bots.length-1)/size
+  const finalists=3
+  const count=(bots.length-finalists)/size
   if(!response.ok||!Number.isInteger(count)||bots[0]>=count) throw Error('Invalid bot roster')
   const choices=document.getElementById('choices')!
   const roster=Array.from({length:count},(_,i)=>{
@@ -117,7 +119,7 @@ if(new URLSearchParams(location.search).has('bots')){
   function switchBot(i:number){
     if(current===i) return
     current=i
-    const offset=1+i*size
+    const offset=finalists+i*size
     new Uint8Array(sim.memory.buffer,sim.policy_ptr(),size).set(bots.subarray(offset,offset+size))
     roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
     const name='Bot '+i
@@ -152,7 +154,7 @@ function reset(){
   accumulator=0
   deathTicks=0
   result.hidden=true
-  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
+  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0],selecting)
   sim.snapshot()
   prev.set(state)
   showHealth()

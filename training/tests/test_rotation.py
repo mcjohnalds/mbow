@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from contextlib import chdir, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -9,6 +10,7 @@ import torch
 
 from training import rotation
 from training.arena import Arena
+from training.export import encode, export
 from training.policy import Policy, load
 
 
@@ -36,6 +38,44 @@ class RotationTest(unittest.TestCase):
             seen.update(chosen)
             previous = chosen
         self.assertEqual(seen, set(range(16)))
+
+    def test_training_exports_the_final_tournament_in_bot_order(self):
+        with (
+            TemporaryDirectory() as temp,
+            chdir(temp),
+            redirect_stdout(io.StringIO()),
+            patch.object(rotation, "app"),
+            patch.object(rotation, "learn") as learn,
+        ):
+            roster = Path("web/public/bots.bin")
+            roster.parent.mkdir(parents=True)
+            scores = [0.1] * 16
+            scores[7], scores[12], scores[4] = 0.7, 0.6, 0.6
+            bots = [rotation.checkpoint(Policy(), 50) for _ in scores]
+            learn.remote.return_value = [
+                (
+                    {"round": 1, "winner": 0, "scores": sorted(scores, reverse=True)},
+                    bots[::-1],
+                    b"",
+                ),
+                ({"round": 2, "winner": 7, "scores": scores}, bots, b""),
+            ]
+            rotation.main(["pilot"])
+            expected = bytes([7, 4, 12]) + b"".join(
+                encode(io.BytesIO(bot)) for bot in bots
+            )
+            self.assertEqual(roster.read_bytes(), expected)
+            self.assertEqual(Path("runs/pilot/best.pt").read_bytes(), bots[7])
+            export("runs/pilot/best.pt")
+            self.assertEqual(roster.read_bytes(), expected)
+
+            roster.write_bytes(b"existing")
+            rotation.main(["experiment", "--no-export"])
+            self.assertEqual(roster.read_bytes(), b"existing")
+            Path("runs/pilot/round-2/15.pt").unlink()
+            with self.assertRaises(FileNotFoundError):
+                export("runs/pilot")
+            self.assertEqual(roster.read_bytes(), b"existing")
 
     def test_contrastive_uses_only_other_half_as_references(self):
         vectors = torch.eye(4)[:, None].repeat(1, 8, 1)

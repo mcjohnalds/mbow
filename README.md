@@ -6,7 +6,7 @@ AI for Minecraft bow duels.
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 
-![mbot uses a 38k-parameter transformer. Bots earn rewards for new tactics, then one bot trains to win against opponents from every playstyle group.](docs/mbot.png)
+![Original training experiment. mbot uses a 38k-parameter transformer. Bots earn rewards for new tactics, then one bot trains to win against opponents from every playstyle group.](docs/mbot.png)
 
 ## Run locally
 
@@ -20,15 +20,15 @@ npm run dev
 
 ## Train
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and sign in to Modal. Use a unique run name for each GPU run.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), sign in to Modal once, and use a new name for each run.
 
 ```
 uvx modal@1.7.1 token new --activate --verify
 npm run train duel-01
-npm run export-bot runs/duel-01/best.pt
+npm run dev
 ```
 
-Export replaces `sim/src/policy.bin`. Restart the dev server to play. [Training guide](training/README.md)
+The default pilot trains 16 bots for up to 50 updates each and exports the final roster. Terminator switches between the top three every 2 to 5 seconds. [Longer runs and playtesting](training/README.md)
 
 ## Deploy
 

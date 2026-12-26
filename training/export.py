@@ -1,6 +1,6 @@
+import argparse
 import io
 import json
-import sys
 from pathlib import Path
 
 import torch
@@ -15,7 +15,9 @@ def encode(checkpoint):
     with io.BytesIO() as file:
 
         def write(*tensors):
-            file.writelines(tensor.detach().numpy().astype("<f4").tobytes() for tensor in tensors)
+            file.writelines(
+                tensor.detach().numpy().astype("<f4").tobytes() for tensor in tensors
+            )
 
         write(policy.position, policy.embed.weight, policy.embed.bias)
         write(attention.in_proj_weight, attention.in_proj_bias)
@@ -34,19 +36,32 @@ def encode(checkpoint):
         return file.getvalue()
 
 
-def export(checkpoint):
-    path = Path(checkpoint)
-    if path.is_dir():
-        row = json.loads((path / "metrics.jsonl").read_text().splitlines()[-1])
-        folder = path / f"round-{row['round']}"
-        bots = [encode(folder / f"{i}.pt") for i in range(len(row["scores"]))]
-        winner = row["winner"]
-        Path("web/public/bots.bin").write_bytes(bytes([winner]) + b"".join(bots))
-        policy = bots[winner]
-    else:
-        policy = encode(path)
-    Path("sim/src/policy.bin").write_bytes(policy)
+def export(path):
+    path = Path(path)
+    if path.name == "best.pt" and path.is_file():
+        path = path.parent
+    metrics = path / "metrics.jsonl"
+    if not metrics.is_file():
+        raise ValueError("Expected a completed population run, e.g. runs/duel-01")
+    row = json.loads(metrics.read_text().splitlines()[-1])
+    scores = row.get("scores", [])
+    if len(scores) != 16:
+        raise ValueError("Expected final tournament scores for all 16 bots")
+    finalists = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:3]
+    folder = path / f"round-{row['round']}"
+    bots = [encode(folder / f"{i}.pt") for i in range(len(scores))]
+    roster = Path("web/public/bots.bin")
+    pending = roster.with_suffix(".tmp")
+    pending.write_bytes(bytes(finalists) + b"".join(bots))
+    pending.replace(roster)
+    print(
+        f"Exported {len(bots)} bots from {folder}. Terminator rotates between {finalists}."
+    )
 
 
 if __name__ == "__main__":
-    export(sys.argv[1])
+    parser = argparse.ArgumentParser(
+        description="Export the final tournament roster and its top three."
+    )
+    parser.add_argument("run", type=Path, help="Population run directory")
+    export(parser.parse_args().run)

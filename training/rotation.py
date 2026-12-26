@@ -14,6 +14,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.utils import parameters_to_vector
 
 from .evolution import SIZE, Matches
+from .export import export
 from .policy import Policy
 from .remote import image
 from .train import (
@@ -267,14 +268,19 @@ def learn(updates, groups, seed, patience, weight, initial, layers, normalize):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("name")
+    parser = argparse.ArgumentParser(
+        description="Train 16 bots on Modal and export the final roster and top three for the next build."
+    )
+    parser.add_argument("name", help="New run name under runs/")
+    parser.add_argument(
+        "--no-export", action="store_true", help="Keep the current game roster"
+    )
     parser.add_argument("--from-run", type=Path)
     parser.add_argument(
         "--updates",
         type=int,
         default=50,
-        help="Total updates per bot across all rounds",
+        help="Total update cap per bot, including earlier rounds (default 50)",
     )
     parser.add_argument("--groups", type=int, default=16)
     parser.add_argument("--layers", type=int)
@@ -292,8 +298,8 @@ def parse_args(argv=None):
     return args
 
 
-def main():
-    args = parse_args()
+def main(argv=None):
+    args = parse_args(argv)
     path = Path("runs") / args.name
     initial = read_population(args.from_run) if args.from_run else None
     if initial and (args.layers is not None or args.normalize is not None):
@@ -330,6 +336,8 @@ def main():
         print(json.dumps(row), flush=True)
         with (path / "metrics.jsonl").open("a") as file:
             print(json.dumps(row), file=file)
+    if not args.no_export:
+        export(path)
 
 
 if __name__ == "__main__":

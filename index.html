@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mbow</title>
   <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-CoAXJ6uT.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Di_7P9XD.css">
+  <script type="module" crossorigin src="./assets/index-BQfNPhoz.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CqvhQ5SE.css">
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="aim"></div>
   <div id="name" hidden>
-    Terminator
+    <span id="identity">Terminator</span>
     <div id="enemy-health" role="meter" aria-label="Terminator health" aria-valuemin="0" aria-valuemax="20"><span></span></div>
   </div>
   <div id="damage"></div>
@@ -22,6 +22,9 @@
     <div id="home">
       <img id="logo" src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20128%2044'%3e%3cdefs%3e%3clinearGradient%20id='face'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23fffdf0'/%3e%3cstop%20offset='1'%20stop-color='%23e5c68d'/%3e%3c/linearGradient%3e%3clinearGradient%20id='depth'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23a96338'/%3e%3cstop%20offset='1'%20stop-color='%2366372b'/%3e%3c/linearGradient%3e%3cg%20id='letters'%20fill-rule='evenodd'%3e%3cpath%20d='M4%2034V12H12V14H14V12H22V14H24V12H33V15H36V34H28V20H24V34H16V20H12V34Z'/%3e%3cpath%20d='M38%2034V4H46V14H48V12H59V15H62V31H59V34ZM46%2019V27H54V19Z'/%3e%3cpath%20d='M64%2016H67V13H70V10H84V13H87V16H90V30H87V33H84V36H70V33H67V30H64Z'/%3e%3cpath%20d='M92%2012H100V26H104V16H112V26H116V12H124V31H121V34H110V32H106V34H95V31H92Z'/%3e%3c/g%3e%3cpath%20id='shaft'%20d='M76%2022V20H78V18H80V16H82V14H84V12H86V10H88V8H90V6H92V4H94V2H98V4H96V6H94V8H92V10H90V12H88V14H86V16H84V18H82V20H80V22Z'/%3e%3c/defs%3e%3cg%20stroke='%23201620'%20stroke-width='4'%3e%3cuse%20href='%23letters'%20y='5'/%3e%3cuse%20href='%23letters'%20y='2'/%3e%3cuse%20href='%23letters'/%3e%3c/g%3e%3cuse%20href='%23letters'%20y='5'%20fill='url(%23depth)'/%3e%3cpath%20fill='%234b2925'%20d='M4%2034H6V39H4ZM16%2034H18V39H16ZM28%2034H30V39H28ZM38%2034H40V39H38ZM59%2031H62V36H59ZM64%2030H67V35H64ZM67%2033H70V38H67ZM84%2033H87V38H84ZM87%2030H90V35H87ZM92%2031H95V36H92ZM106%2032H110V37H106ZM121%2031H124V36H121Z'/%3e%3cuse%20href='%23letters'%20fill='url(%23face)'/%3e%3cpath%20fill='%23fffef0'%20d='M4%2012H12V14H6V32H4ZM14%2012H22V14H14ZM24%2012H33V14H24ZM16%2020H18V32H16ZM28%2020H30V32H28ZM38%204H46V6H40V32H38ZM48%2012H59V14H48ZM46%2027H54V29H46ZM64%2016H66V30H64ZM67%2013H70V16H67ZM70%2010H84V12H70ZM92%2012H100V14H94V30H92ZM104%2016H112V18H106V26H104ZM116%2012H124V14H118V26H116Z'/%3e%3cpath%20fill='%23bc8150'%20d='M4%2032H12V34H4ZM16%2032H24V34H16ZM28%2032H36V34H28ZM38%2032H59V34H38ZM46%2017H56V27H54V19H46ZM70%2034H84V36H70ZM95%2032H106V34H95ZM110%2032H121V34H110Z'/%3e%3cpath%20fill='%23d1a56c'%20d='M7%2024H9V26H7ZM9%2022H12V24H9ZM20%2029H22V31H20ZM30%2016H33V18H30ZM42%209H46V11H42ZM40%2011H42V13H40ZM57%2025H59V27H57ZM96%2019H100V21H96ZM94%2021H96V23H94ZM109%2024H112V26H109ZM118%2029H120V31H118Z'/%3e%3cpath%20fill='%23922737'%20d='M67%2018H69V15H72V13H82V15H85V18H87V28H85V31H82V33H72V31H69V28H67Z'/%3e%3cpath%20fill='%23ed4737'%20d='M67%2018H69V15H72V13H82V15H85V18H87V26H85V29H82V31H72V29H69V26H67Z'/%3e%3cpath%20fill='%23fff4d6'%20d='M71%2019H73V17H81V19H83V27H81V29H73V27H71Z'/%3e%3cpath%20fill='%23c82932'%20d='M74%2020H80V26H74Z'/%3e%3cg%20stroke='%23201620'%20stroke-width='4'%3e%3cuse%20href='%23shaft'%20y='2'/%3e%3cuse%20href='%23shaft'/%3e%3cpath%20fill='%23922737'%20paint-order='stroke'%20d='M84%2012V8H86V6H88V4H90V2H94V8H100V12H98V14H96V16H94V18H88V12Z'/%3e%3c/g%3e%3cpath%20fill='%23ed4737'%20d='M84%2010V8H86V6H88V4H90V2H94V6H92V8H90V10ZM90%2016V10H96V8H100V10H98V12H96V14H94V16Z'/%3e%3cpath%20fill='%23fff4d6'%20d='M84%2012V8H86V6H88V10H86V12ZM88%2016V12H94V16Z'/%3e%3cuse%20href='%23shaft'%20y='2'%20fill='%238a472f'/%3e%3cuse%20href='%23shaft'%20fill='%23ffda85'/%3e%3c/svg%3e" alt="mbow" draggable="false">
       <h1 id="paused" hidden>Paused</h1>
+      <div id="roster" hidden>
+        <div id="choices"></div>
+      </div>
       <button disabled id="play">Loading...</button>
       <button disabled id="options">Controls</button>
       <a id="github" href="https://github.com/mcjohnalds/mbow" target="_blank" rel="noopener">
@@ -30,6 +33,7 @@
           <path d="M2 0h7v7H7V4H6v1H5v1H4v1H3v1H2v1H0V7h1V6h1V5h1V4h1V3h1V2H2Z"/>
         </svg>
       </a>
+      <div id="hint" hidden>← &nbsp; Switch bots &nbsp; →</div>
     </div>
     <div id="controls" hidden>
       <h1>Controls</h1>

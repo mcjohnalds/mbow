@@ -98,9 +98,13 @@ let opponent=''
 function labelBot(){
   button.textContent=(paused.hidden?'Play':'Resume')+opponent
 }
-const selecting=new URLSearchParams(location.search).has('bots')
+const rosterName=new URLSearchParams(location.search).get('bots')
+const selecting=rosterName!==null
 if(selecting){
-  const response=await fetch('./bots.bin',{cache:'no-store'})
+  const preview=import.meta.env.DEV&&/^[a-z0-9-]+$/.test(rosterName)
+  const label=preview?rosterName+' Bot ':'Bot '
+  const file=preview?'rosters/'+rosterName+'.bin':'bots.bin'
+  const response=await fetch('./'+file,{cache:'no-store'})
   const bots=new Uint8Array(await response.arrayBuffer())
   const size=sim.policy_len()
   const finalists=3
@@ -110,7 +114,7 @@ if(selecting){
   const roster=Array.from({length:count},(_,i)=>{
     const item=document.createElement('button')
     item.textContent=String(i)
-    item.setAttribute('aria-label','Bot '+i)
+    item.setAttribute('aria-label',label+i)
     item.onclick=()=>switchBot(i)
     choices.append(item)
     return item
@@ -122,7 +126,7 @@ if(selecting){
     const offset=finalists+i*size
     new Uint8Array(sim.memory.buffer,sim.policy_ptr(),size).set(bots.subarray(offset,offset+size))
     roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
-    const name='Bot '+i
+    const name=label+i
     document.getElementById('identity')!.textContent=name
     document.title='mbow · '+name
     enemyHealth.setAttribute('aria-label',name+' health')

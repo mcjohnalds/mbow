@@ -12,7 +12,9 @@ class Policy(nn.Module):
         self.local = local
         self.embed = nn.Linear(32, 64)
         self.position = nn.Parameter(torch.randn(HISTORY, 64) * 0.05)
-        self.encoder = nn.TransformerEncoderLayer(64, 4, 128, dropout=0, batch_first=True)
+        self.encoder = nn.TransformerEncoderLayer(
+            64, 4, 128, dropout=0, batch_first=True
+        )
         self.output = nn.Linear(64, len(HEADS) * max(HEADS))
         nn.init.orthogonal_(self.output.weight, gain=0.1)
         nn.init.zeros_(self.output.bias)
@@ -38,10 +40,3 @@ def load(path):
     policy = Policy(local=state.get("local", False)).eval()
     policy.load_state_dict(state.get("policy", state))
     return policy
-
-
-def load_archive(directory, device):
-    opponents = {file.stem: load(file).to(device) for file in sorted(directory.glob("elite-*.pt"))}
-    if not opponents:
-        raise ValueError(f"No opponents found in {directory}")
-    return opponents

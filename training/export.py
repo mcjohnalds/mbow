@@ -1,6 +1,7 @@
 import argparse
 import io
 import json
+import re
 from pathlib import Path
 
 import torch
@@ -36,7 +37,7 @@ def encode(checkpoint):
         return file.getvalue()
 
 
-def export(path):
+def export(path, preview=None):
     path = Path(path)
     if path.name == "best.pt" and path.is_file():
         path = path.parent
@@ -51,11 +52,16 @@ def export(path):
     folder = path / f"round-{row['round']}"
     bots = [encode(folder / f"{i}.pt") for i in range(len(scores))]
     roster = Path("web/public/bots.bin")
+    if preview is not None:
+        if not re.fullmatch("[a-z0-9-]+", preview):
+            raise ValueError("Use lowercase letters, digits, and hyphens for previews")
+        roster = Path("web/rosters") / f"{preview}.bin"
+        roster.parent.mkdir(exist_ok=True)
     pending = roster.with_suffix(".tmp")
     pending.write_bytes(bytes(finalists) + b"".join(bots))
     pending.replace(roster)
     print(
-        f"Exported {len(bots)} bots from {folder}. Terminator rotates between {finalists}."
+        f"Exported {len(bots)} bots from {folder} to {roster}. Top three {finalists}."
     )
 
 
@@ -64,4 +70,6 @@ if __name__ == "__main__":
         description="Export the final tournament roster and its top three."
     )
     parser.add_argument("run", type=Path, help="Population run directory")
-    export(parser.parse_args().run)
+    parser.add_argument("--preview", help="Local roster name for ?bots=NAME")
+    args = parser.parse_args()
+    export(args.run, args.preview)

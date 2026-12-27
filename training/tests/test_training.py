@@ -1,26 +1,24 @@
 import copy
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
 from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
-from training.policy import Policy, load
+from training.policy import Policy
 from training.train import (
     GROUP,
     advantages,
-    evaluate,
     make_rollout,
     optimize,
     sample,
     train,
-    validate,
 )
 
 
@@ -34,7 +32,9 @@ class TrainingTest(unittest.TestCase):
             obs = arena.step()
             torch.testing.assert_close(obs[:, :, 0] * 16, torch.full((2, 4), 28.0))
             for _ in range(40):
-                actions = torch.tensor([4, 0, 2, 3, 4], dtype=torch.uint8).repeat(2, 4, 1)
+                actions = torch.tensor([4, 0, 2, 3, 4], dtype=torch.uint8).repeat(
+                    2, 4, 1
+                )
                 for side in range(2):
                     actions[side, side::2, 2] = obs[side, side::2, 7] == 1
                 obs = arena.step(actions)
@@ -50,161 +50,133 @@ class TrainingTest(unittest.TestCase):
         action = sample(torch.zeros(6, 5, 9), 3)
         torch.testing.assert_close(action, action[::3].repeat_interleave(3, dim=0))
 
-    def test_validation_repeats_without_changing_training_randomness(self):
-        policy = Policy().eval()
-        opponents = {"old": Policy(local=False).eval()}
-        state = torch.get_rng_state()
-        first = validate(policy, opponents)
-        torch.testing.assert_close(torch.get_rng_state(), state)
-        torch.rand(10)
-        self.assertEqual(validate(policy, opponents), first)
-
-    def test_four_checks_without_improvement_keep_the_best_checkpoint(self):
-        loss = {"bot": {"wins": 0, "losses": 1, "draws": 0}}
-        draw = {"bot": {"wins": 0, "losses": 0, "draws": 1}}
-        with (
-            TemporaryDirectory() as tmp,
-            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
-            patch("training.train.optimize", return_value=0),
-            patch(
-                "training.train.evaluate", side_effect=[loss, loss, draw, draw, loss, draw, loss]
-            ),
-            redirect_stdout(None),
-        ):
-            path = Path(tmp) / "run"
-            train(path, 2000, 1, 42, "cpu", {"bot": Policy()})
-            rows = [json.loads(line) for line in (path / "metrics.jsonl").read_text().splitlines()]
-            checks = [row for row in rows if "eval" in row]
-            self.assertEqual([r["update"] for r in checks], list(range(25, 176, 25)))
-            self.assertEqual(checks[2]["score"], 0.5)
-            self.assertEqual(rows[-1]["update"], 175)
-            self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 75)
-            self.assertTrue((path / "policy-175.pt").exists())
-
-    def test_improving_run_continues_past_400_until_configured_limit(self):
-        with (
-            TemporaryDirectory() as tmp,
-            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
-            patch("training.train.optimize", return_value=0),
-            patch("training.train.validate", side_effect=[({}, i / 20) for i in range(18)]),
-            redirect_stdout(None),
-        ):
-            path = Path(tmp) / "run"
-            train(path, 431, 1, 42, "cpu", {"bot": Policy()})
-            self.assertEqual(torch.load(path / "best.pt", weights_only=True)["update"], 431)
-
-    def test_training_exports_a_playable_checkpoint(self):
-        with TemporaryDirectory() as tmp, redirect_stdout(None):
-            path = Path(tmp) / "run"
-            train(path, 2, 1, 44, "cpu", {"ref": Policy().eval()})
-            policy = load(path / "policy.pt")
-            self.assertTrue(policy.local)
-            opponents = {"old": Policy(local=False).eval()}
-            record = evaluate(policy, opponents, count=4)["old"]
-            self.assertEqual(sum(record.values()), 8)
-
-    def test_grpo_starts_from_a_copy_of_an_evolved_opponent(self):
-        elite = Policy().eval()
-        with (
-            TemporaryDirectory() as tmp,
-            patch("training.train.make_rollout", return_value=lambda *_: ([], {})) as rollout,
-            patch("training.train.optimize", return_value=0),
-            patch("training.train.validate", return_value=({}, 0.5)),
-            redirect_stdout(None),
-        ):
-            train(Path(tmp) / "run", 1, 1, 44, "cpu", {}, archive=[elite], initial=elite)
-            learner = rollout.call_args.args[0]
-            torch.testing.assert_close(learner.state_dict(), elite.state_dict())
-            self.assertNotEqual(learner.output.weight.data_ptr(), elite.output.weight.data_ptr())
-
-    def test_exploiter_fights_only_its_target_even_after_snapshot_updates(self):
-        target = Policy().eval()
-        with (
-            TemporaryDirectory() as tmp,
-            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
-            patch("training.train.optimize", return_value=0),
-            patch("training.train.validate", return_value=({}, 0.5)),
-            patch("random.Random.choice", side_effect=lambda pool: pool[0]) as choose,
-            redirect_stdout(None),
-        ):
-            path = Path(tmp) / "run"
-            with self.assertRaises(ValueError):
-                train(path, 1, 1, 44, "cpu", {}, self_play=False)
-            train(path, 21, 1, 44, "cpu", {}, archive=[target], self_play=False)
-            self.assertEqual(choose.call_count, 21)
-            for call in choose.call_args_list:
-                self.assertEqual(call.args[0], [target])
-
-    def test_peer_training_samples_sources_and_sees_refreshed_opponents(self):
-        original, first, second = Policy(), Policy(), Policy()
-        peers = [first]
-        seen = []
-
-        def refresh():
-            peers[0] = second
-
-        def choose(options):
-            if len(options) == 3:
-                self.assertEqual([len(group) for group in options], [1, 80, 1])
-                return options[2]
-            seen.append(options[0])
-            return options[0]
-
-        with (
-            TemporaryDirectory() as tmp,
-            patch("training.train.EVAL_INTERVAL", 1),
-            patch("training.train.make_rollout", return_value=lambda *_: ([], {})),
-            patch("training.train.optimize", return_value=0),
-            patch("training.train.validate", return_value=({}, 0.5)),
-            patch("random.Random.choice", side_effect=choose),
-            redirect_stdout(None),
-        ):
-            train(Path(tmp) / "run", 2, 1, 44, "cpu", {}, refresh, [original] * 80, peers=peers)
-        self.assertEqual(seen, [first, second])
-
     def test_grpo_changes_only_the_learner(self):
         policy = Policy().eval()
         opponent = copy.deepcopy(policy)
         before = policy.output.weight.detach().clone()
         play = make_rollout(policy, opponent, GROUP)
-        data, stats = play(np.arange(1, 9).repeat(GROUP), 1)
-        self.assertEqual(stats["wins"] + stats["losses"] + stats["draws"], 64)
+        data = play(np.arange(1, 9).repeat(GROUP), 1)
         self.assertTrue((data["frames"][:, -1, [6, 17]] > 0).all())
         self.assertTrue(data["mask"][:, 3].any())
         self.assertTrue((~data["mask"][:, 3]).any())
         objective = GRPOLoss(policy, masking_strategy="generic")
         objective.set_keys(action="actions", sample_log_prob="old")
         self.assertAlmostEqual(objective(data).kl_approx.item(), 0.0, places=5)
-        optimize(objective, torch.optim.AdamW(policy.parameters(), weight_decay=0), data)
+        optimize(
+            objective, torch.optim.AdamW(policy.parameters(), weight_decay=0), data
+        )
         self.assertFalse(torch.equal(before, policy.output.weight))
         self.assertTrue(torch.equal(before, opponent.output.weight))
 
-
-class FromScratchTest(unittest.TestCase):
-    def test_evolve_then_train_in_an_empty_directory(self):
+    def test_tournament_pairs_every_bot_on_both_sides(self):
         from torch.nn.attention import SDPBackend, sdpa_kernel
 
-        from training import evolution
-        from training.policy import load_archive
+        from training.tournament import scores, tournament
 
+        self.assertEqual(scores(torch.tensor([[1.0, 1.0], [0.5, 0.0]])), [0.75, 0.25])
+        bots = [Policy().eval() for _ in range(3)]
+        for i, bot in enumerate(bots):
+            bot.bias[0, i] = 1000
         self.addCleanup(
-            torch.backends.mha.set_fastpath_enabled, torch.backends.mha.get_fastpath_enabled()
+            torch.backends.mha.set_fastpath_enabled,
+            torch.backends.mha.get_fastpath_enabled(),
         )
+        torch.backends.mha.set_fastpath_enabled(False)
+        with patch("training.tournament.Arena") as arena, sdpa_kernel(SDPBackend.MATH):
+            play = arena.return_value.__enter__.return_value.step
+            play.return_value = torch.ones(2, 3 * 3 * 16, 32)
+            self.assertEqual(tournament(bots, 42, 1), [0.5] * 3)
+            left, right = play.call_args.args[0][:, :, 0].reshape(2, 3, 3, 16)
+            self.assertEqual(
+                left.tolist(), torch.arange(3)[:, None, None].expand_as(left).tolist()
+            )
+            self.assertEqual(right.tolist(), left.transpose(0, 1).tolist())
+
+    def test_train_resume_and_export(self):
+        from training import remote
+        from training.export import encode, export
+
+        def short_rollout(bot, opponent, group):
+            play = make_rollout(bot, opponent, group)
+            return lambda *args, **kwargs: play(*args, steps=8, **kwargs)
+
+        def local(updates, seed, previous):
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "run"
+                source = None
+                if previous:
+                    source = Path(tmp) / "source"
+                    remote.write(source, previous)
+                train(path, updates, seed, source)
+                return remote.files(path)
 
         with (
             TemporaryDirectory() as tmp,
-            patch.object(evolution, "SIZE", 3),
-            patch.object(evolution, "STEPS", 4),
-            sdpa_kernel(SDPBackend.MATH),
+            chdir(tmp),
             redirect_stdout(None),
+            patch("training.remote.app"),
+            patch("training.remote.learn") as learn,
+            patch("training.train.make_rollout", side_effect=short_rollout),
+            patch("training.train.tournament", return_value=list(range(16))),
         ):
-            archive = Path(tmp) / "opponents"
-            run = Path(tmp) / "learner"
-            evolution.train(archive, 1, 1, 44, "cpu")
-            opponents = load_archive(archive, "cpu")
-            self.assertEqual(len(opponents), 3)
-            train(run, 2, 1, 44, "cpu", opponents, archive=opponents.values())
-            self.assertTrue(load(run / "best.pt").local)
-            self.assertTrue(load(run / "policy.pt").local)
-            row = json.loads((run / "metrics.jsonl").read_text().splitlines()[-1])
-            self.assertEqual(set(row["eval"]), set(opponents))
+            learn.spawn.side_effect = lambda *args: Mock(get=lambda: local(*args))
+            public = Path("web/public")
+            public.mkdir(parents=True)
+            remote.main(["pilot", "--updates", "1", "--no-export"])
+            roster = public / "bots.bin"
+            self.assertFalse(roster.exists())
+            remote.main(
+                ["more", "--updates", "2", "--from-run", "runs/pilot", "--seed", "45"]
+            )
+            for step, path in enumerate((Path("runs/pilot"), Path("runs/more")), 1):
+                row = json.loads((path / "metrics.jsonl").read_text())
+                self.assertEqual((row["start"], row["updates"]), (step - 1, step))
+                bots = torch.load(path / "optimizers.pt", weights_only=True)
+                for optimizer in bots:
+                    first_param = next(iter(optimizer["state"].values()))
+                    self.assertEqual(first_param["step"].item(), step * 2)
+                self.assertEqual(
+                    (path / "best.pt").read_bytes(),
+                    (path / "round-1/15.pt").read_bytes(),
+                )
+            expected = bytes([15, 14, 13]) + b"".join(
+                encode(path / "round-1" / f"{i}.pt") for i in range(16)
+            )
+            self.assertFalse(roster.exists())
+            export(path)
+            self.assertEqual(roster.read_bytes(), expected)
+            export(path, "test-2")
+            self.assertEqual(Path("web/rosters/test-2.bin").read_bytes(), expected)
+            (path / "round-1/0.pt").unlink()
+            with self.assertRaises(FileNotFoundError):
+                export(path)
+            self.assertEqual(roster.read_bytes(), expected)
+
+    def test_default_budget(self):
+        from training import remote
+
+        with (
+            TemporaryDirectory() as tmp,
+            redirect_stdout(None),
+            patch.object(remote, "app"),
+            patch.object(remote, "learn") as learn,
+            patch.object(remote, "export") as export,
+            chdir(tmp),
+        ):
+            result = {
+                "metrics.jsonl": b'{"scores":[1],"updates":2}',
+                "round-1/0.pt": b"bot",
+            }
+            learn.spawn.return_value.get.return_value = result
+            remote.main(["duel"])
+            with patch("modal.FunctionCall.from_id") as recover:
+                recover.return_value.get.return_value = result
+                remote.main(["copy", "--recover", "fc-test", "--no-export"])
+                recover.assert_called_once_with("fc-test")
+                self.assertEqual(Path("runs/copy/best.pt").read_bytes(), b"bot")
+            learn.spawn.assert_called_once_with(2, 44, None)
+            export.assert_not_called()
+            result["metrics.jsonl"] = b'{"scores":[1],"updates":200}'
+            remote.main(["full", "--updates", "200"])
+            learn.spawn.assert_called_with(200, 44, None)
+            export.assert_called_once_with(Path("runs/full"))

@@ -1,9 +1,18 @@
+import argparse
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import modal
+import torch
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+from .export import export
+from .train import SIZE, train
+
+PILOT_UPDATES = 2
 
 app = modal.App("mbow")
-volume = modal.Volume.from_name("mbow-training", create_if_missing=True)
 image = (
     modal.Image.from_registry("rust:1.90-slim-bookworm", add_python="3.12")
     .uv_pip_install(requirements=["training/requirements.txt"])
@@ -16,84 +25,87 @@ image = (
 )
 
 
-@app.function(
-    image=image, gpu=["L4", "A10G"], cpu=3, memory=8192, volumes={"/runs": volume}, timeout=5400
-)
-def train(
-    name: str, updates: int, groups: int, seed: int, archive: str, patience: int, validation: str
-):
-    import torch
-    from torch.nn.attention import SDPBackend, sdpa_kernel
+def files(folder):
+    names = ["metrics.jsonl", "optimizers.pt"]
+    names.extend(f"round-1/{i}.pt" for i in range(SIZE))
+    return {name: (folder / name).read_bytes() for name in names}
 
-    from training.policy import load, load_archive
 
+def write(folder, blobs):
+    folder.mkdir(parents=True)
+    for name, data in blobs.items():
+        if Path(name).is_absolute() or ".." in Path(name).parts:
+            raise ValueError("Invalid checkpoint path")
+        path = folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+
+
+@app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=1800)
+def learn(updates, seed, previous):
+    torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
-    root = Path("/runs")
-    references = {file: load(root / file).cuda() for file in validation.split(",") if file}
-    options = {}
-    if archive:
-        from training.train import train as run
+    torch.backends.mha.set_fastpath_enabled(False)
+    with TemporaryDirectory() as temp, sdpa_kernel(SDPBackend.MATH):
+        source = None
+        if previous:
+            source = Path(temp) / "previous"
+            write(source, previous)
+        out = Path(temp) / "run"
+        train(out, updates, seed, source, "cuda")
+        return files(out)
 
-        opponents = load_archive(root / archive, "cuda")
-        options["archive"] = opponents.values()
-        references = references or opponents
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Train 16 bots on Modal.")
+    parser.add_argument("name", help="New run name under runs/")
+    parser.add_argument("--from-run", type=Path)
+    parser.add_argument("--recover", help="Download a training call after a disconnect")
+    parser.add_argument(
+        "--no-export", action="store_true", help="Keep the current game roster"
+    )
+    parser.add_argument(
+        "--updates",
+        type=int,
+        default=PILOT_UPDATES,
+        help="Total updates per bot (default %(default)s for a pilot)",
+    )
+    parser.add_argument("--seed", type=int, default=44)
+    args = parser.parse_args(argv)
+    out = Path("runs") / args.name
+    if (
+        not args.name
+        or Path(args.name).name != args.name
+        or args.name == ".."
+        or out.exists()
+    ):
+        parser.error("Choose a new run name")
+    if args.updates < 1:
+        parser.error("Use a positive update count")
+    if args.recover:
+        result = modal.FunctionCall.from_id(args.recover).get()
     else:
-        from training.evolution import train as run
-
-    with sdpa_kernel(SDPBackend.MATH):
-        run(
-            root / name,
-            updates,
-            groups,
-            seed,
-            "cuda",
-            references,
-            commit=volume.commit,
-            patience=patience,
-            **options,
-        )
-
-
-def launch(name, updates, groups, seed, archive, patience, validation):
-    job = train if archive else train.with_options(cpu=8, timeout=10800)
-    job.remote(name, updates, groups, seed, archive, patience, validation)
-    path = Path("runs") / name
-    path.mkdir(parents=True)
-    for file in volume.listdir(name):
-        with (path / Path(file.path).name).open("wb") as f:
-            for chunk in volume.read_file(file.path):
-                f.write(chunk)
+        previous = None
+        if args.from_run:
+            row = json.loads(
+                (args.from_run / "metrics.jsonl").read_text().splitlines()[-1]
+            )
+            if row["updates"] >= args.updates:
+                parser.error("Continue with a higher update count")
+            previous = files(args.from_run)
+        with modal.enable_output(), app.run(detach=True):
+            call = learn.spawn(args.updates, args.seed, previous)
+            print(f"Training call {call.object_id}", flush=True)
+            result = call.get()
+    row = json.loads(result["metrics.jsonl"])
+    row["from_run"] = str(args.from_run) if args.from_run else None
+    result["metrics.jsonl"] = (json.dumps(row) + "\n").encode()
+    write(out, result)
+    winner = max(range(len(row["scores"])), key=row["scores"].__getitem__)
+    (out / "best.pt").write_bytes(result[f"round-1/{winner}.pt"])
+    if not args.no_export and row["updates"] > PILOT_UPDATES:
+        export(out)
 
 
-@app.local_entrypoint()
-def main(
-    name: str = "duel",
-    updates: int | None = None,
-    groups: int | None = None,
-    seed: int = 44,
-    archive: str = "",
-    evolution: bool = False,
-    cycles: int = 32,
-    pairs: int = 32,
-    patience: int = 4,
-    validation: str = "",
-):
-    if not name or any(Path(s).name != s or s == ".." for s in (name, archive)):
-        raise ValueError("Use simple run and archive names")
-    if any(Path(f).is_absolute() or ".." in Path(f).parts for f in validation.split(",")):
-        raise ValueError("Use paths relative to the training volume")
-    if archive and evolution:
-        raise ValueError("Choose either opponent generation or an existing archive")
-    if updates is None:
-        updates = cycles if evolution else 2000
-    if groups is None:
-        groups = pairs if evolution else 96
-    if min(updates, groups, cycles, pairs, patience) < 1:
-        raise ValueError("Training limits and batch sizes must be positive")
-    for run in [name] if archive or evolution else [name, f"{name}-opponents"]:
-        if (Path("runs") / run).exists():
-            raise FileExistsError(run)
-    if not archive and not evolution:
-        archive = f"{name}-opponents"
-        launch(archive, cycles, pairs, seed, "", patience, validation)
-    launch(name, updates, groups, seed, archive, patience, validation)
+if __name__ == "__main__":
+    main()

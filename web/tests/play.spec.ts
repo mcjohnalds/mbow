@@ -111,3 +111,17 @@ test('only ?bots enables manual opponent selection', async ({page})=>{
   await expect(page).toHaveURL(/\?bots$/)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
 })
+
+test('local roster previews leave the default roster alone', async ({page})=>{
+  await page.route('**/rosters/pilot.bin',async route=>{
+    const response=await route.fetch({url:new URL('/bots.bin',route.request().url()).href})
+    await route.fulfill({response})
+  })
+  await page.goto('/?bots=pilot')
+  const choices=page.locator('#choices button')
+  await expect(choices).toHaveCount(16)
+  await choices.last().click()
+  await page.keyboard.press('ArrowRight')
+  await expect(choices.first()).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('#identity')).toHaveText('pilot Bot 0')
+})

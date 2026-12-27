@@ -6,7 +6,7 @@
     "wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --manifest-path sim/Cargo.toml --release --lib --target wasm32-unknown-unknown && cp sim/target/wasm32-unknown-unknown/release/mbow.wasm web/public/",
     "dev": "npm run wasm && vite web",
     "build": "npm run wasm && tsc -p web --noEmit && vite build web --base=./",
-    "train": "uv run --python 3.12 --with-requirements training/requirements.txt --with modal==1.7.1 python -m training.rotation",
+    "train": "uv run --python 3.12 --with-requirements training/requirements.txt --with modal==1.7.1 python -m training.remote",
     "export-bot": "uv run --python 3.12 --with-requirements training/requirements.txt python -m training.export",
     "deploy": "npm run build && npx --yes gh-pages@6.3.0 -d web/dist --nojekyll",
     "test:training": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --manifest-path sim/Cargo.toml --locked --release --lib && uv run --python 3.12 --with-requirements training/requirements.txt --with modal==1.7.1 python -m unittest discover -s training/tests"

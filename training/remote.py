@@ -92,6 +92,10 @@ def main(argv=None):
             )
             if row["updates"] >= args.updates:
                 parser.error("Continue with a higher update count")
+            if "history" not in row:
+                parser.error(
+                    "Start a new run. This checkpoint predates the memory curriculum."
+                )
             previous = files(args.from_run)
         with modal.enable_output(), app.run(detach=True):
             call = learn.spawn(args.updates, args.seed, previous)

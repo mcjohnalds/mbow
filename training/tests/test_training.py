@@ -15,6 +15,7 @@ from training.policy import Policy
 from training.train import (
     GROUP,
     advantages,
+    history_for_update,
     make_rollout,
     optimize,
     sample,
@@ -50,12 +51,36 @@ class TrainingTest(unittest.TestCase):
         action = sample(torch.zeros(6, 5, 9), 3)
         torch.testing.assert_close(action, action[::3].repeat_interleave(3, dim=0))
 
-    def test_grpo_changes_only_the_learner(self):
+    def test_history_curriculum(self):
         policy = Policy().eval()
+        frames = torch.randn(3, 34, 32)
+        for update, length in (
+            (1, 4),
+            (200, 4),
+            (201, 8),
+            (325, 8),
+            (326, 16),
+            (475, 16),
+            (476, 34),
+            (600, 34),
+        ):
+            policy.history = history_for_update(update)
+            self.assertEqual(policy.history, length)
+            tokens = policy.embed(frames[:, -length:]) + policy.position[-length:]
+            last = policy.encoder(tokens)[:, -1]
+            expected = policy.output(last).view(3, 5, 9) + policy.bias
+            torch.testing.assert_close(policy(frames), expected)
+
+    def test_grpo_changes_only_the_learner(self):
+        policy = Policy(history=34).eval()
         opponent = copy.deepcopy(policy)
+        opponent.history = 4
         before = policy.output.weight.detach().clone()
         play = make_rollout(policy, opponent, GROUP)
-        data = play(np.arange(1, 9).repeat(GROUP), 1)
+        data, valid = play(np.arange(1, 3).repeat(GROUP), 1, steps=80)
+        self.assertEqual(data["frames"].shape[-2:], (34, 32))
+        torch.testing.assert_close(data["frames"][:, 33], data["frames"][:, :34, -1])
+        data = data[valid]
         self.assertTrue((data["frames"][:, -1, [6, 17]] > 0).all())
         self.assertTrue(data["mask"][:, 3].any())
         self.assertTrue((~data["mask"][:, 3]).any())
@@ -139,7 +164,7 @@ class TrainingTest(unittest.TestCase):
                     (path / "best.pt").read_bytes(),
                     (path / "round-1/15.pt").read_bytes(),
                 )
-            expected = bytes([15, 14, 13]) + b"".join(
+            expected = bytes([15]) + b"".join(
                 encode(path / "round-1" / f"{i}.pt") for i in range(16)
             )
             self.assertFalse(roster.exists())

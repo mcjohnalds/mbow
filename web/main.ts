@@ -9,7 +9,7 @@ import { archer, arrowModel } from './archer'
 interface Simulation {
   memory: WebAssembly.Memory
   step(forward:number,right:number,yaw:number,pitch:number,keys:number):void
-  reset(seed:number,fixed:boolean):void
+  reset(seed:number):void
   cancel_draw():void
   policy_ptr():number
   policy_len():number
@@ -107,8 +107,7 @@ if(selecting){
   const response=await fetch('./'+file,{cache:'no-store'})
   const bots=new Uint8Array(await response.arrayBuffer())
   const size=sim.policy_len()
-  const finalists=3
-  const count=(bots.length-finalists)/size
+  const count=(bots.length-1)/size
   if(!response.ok||!Number.isInteger(count)||bots[0]>=count) throw Error('Invalid bot roster')
   const choices=document.getElementById('choices')!
   const roster=Array.from({length:count},(_,i)=>{
@@ -123,7 +122,7 @@ if(selecting){
   function switchBot(i:number){
     if(current===i) return
     current=i
-    const offset=finalists+i*size
+    const offset=1+i*size
     new Uint8Array(sim.memory.buffer,sim.policy_ptr(),size).set(bots.subarray(offset,offset+size))
     roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
     const name=label+i
@@ -158,7 +157,7 @@ function reset(){
   accumulator=0
   deathTicks=0
   result.hidden=true
-  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0],selecting)
+  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
   sim.snapshot()
   prev.set(state)
   showHealth()

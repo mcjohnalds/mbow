@@ -3,7 +3,6 @@ import torch
 from torch.func import functional_call, stack_module_state, vmap
 
 from .arena import Arena
-from .policy import HISTORY
 
 
 def scores(points):
@@ -27,7 +26,7 @@ def tournament(bots, seed, steps):
     generator = torch.Generator(device=device).manual_seed(seed)
     with Arena(seeds) as arena:
         obs = arena.step()
-        history = obs.to(device).unsqueeze(2).expand(-1, -1, HISTORY, -1)
+        history = obs.to(device).unsqueeze(2).expand(-1, -1, bots[0].history, -1)
         for _ in range(steps):
             left, right = history.unflatten(1, (n, n, games))
             frames = torch.cat([left, right.transpose(0, 1)], 1).flatten(1, 2)

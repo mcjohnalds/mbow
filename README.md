@@ -2,7 +2,7 @@
 
 AI for Minecraft bow duels.
 
-[Play in browser](https://mcjohnalds.github.io/mbow/).
+[Play against Bot 6](https://mcjohnalds.github.io/mbow/) or [choose any of the 16 bots](https://mcjohnalds.github.io/mbow/?bots).
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 
@@ -25,7 +25,7 @@ uvx modal@1.7.1 token new --activate --verify
 npm run train pilot-01
 ```
 
-The default two-update pilot checks training and leaves the game roster alone. Once it works, use `npm run train -- duel-01 --updates 200` for a full run. It trains 16 bots from scratch with GRPO and exports the final roster. Terminator switches between the top three every 2 to 5 seconds. [Longer runs and playtesting](training/README.md)
+The default two-update pilot checks training and leaves the game roster alone. Once it works, use `npm run train -- duel-01 --updates 600` for the full memory curriculum. It trains 16 bots from scratch with GRPO and exports the final roster. [Training and playtesting](training/README.md)
 
 ## Deploy
 

@@ -6,11 +6,13 @@ from pathlib import Path
 
 import torch
 
-from .policy import load
+from .policy import HISTORY, WIDTH, load
 
 
 def encode(checkpoint):
     policy = load(checkpoint)
+    if policy.embed.out_features != WIDTH:
+        raise ValueError(f"The browser requires width {WIDTH}")
     encoder = policy.encoder
     attention = encoder.self_attn
     with io.BytesIO() as file:
@@ -32,7 +34,8 @@ def encode(checkpoint):
             write(layer.weight, layer.bias)
         write(policy.output.weight, policy.output.bias + policy.bias.flatten())
         file.write(int(policy.local).to_bytes(4, "little"))
-        frames = torch.arange(128).view(1, 4, 32) / 64 - 1
+        file.write(policy.history.to_bytes(4, "little"))
+        frames = torch.arange(HISTORY * 32).view(1, HISTORY, 32) / (HISTORY * 16) - 1
         write(policy(frames).flatten()[[6, 9, 18, 30, 38]])
         return file.getvalue()
 
@@ -48,7 +51,7 @@ def export(path, preview=None):
     scores = row.get("scores", [])
     if len(scores) != 16:
         raise ValueError("Expected final tournament scores for all 16 bots")
-    finalists = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:3]
+    winner = max(range(len(scores)), key=scores.__getitem__)
     folder = path / f"round-{row['round']}"
     bots = [encode(folder / f"{i}.pt") for i in range(len(scores))]
     roster = Path("web/public/bots.bin")
@@ -58,16 +61,14 @@ def export(path, preview=None):
         roster = Path("web/rosters") / f"{preview}.bin"
         roster.parent.mkdir(exist_ok=True)
     pending = roster.with_suffix(".tmp")
-    pending.write_bytes(bytes(finalists) + b"".join(bots))
+    pending.write_bytes(bytes([winner]) + b"".join(bots))
     pending.replace(roster)
-    print(
-        f"Exported {len(bots)} bots from {folder} to {roster}. Top three {finalists}."
-    )
+    print(f"Exported {len(bots)} bots from {folder} to {roster}. Champion {winner}.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Export the final tournament roster and its top three."
+        description="Export the final tournament roster and its champion."
     )
     parser.add_argument("run", type=Path, help="Population run directory")
     parser.add_argument("--preview", help="Local roster name for ?bots=NAME")

@@ -6,6 +6,7 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 from tensordict.nn import CudaGraphModule
+from torch.func import functional_call, stack_module_state, vmap
 from torchrl.objectives.llm import GRPOLoss
 
 from .arena import Arena
@@ -13,9 +14,20 @@ from .policy import HISTORY, Policy, load
 from .tournament import tournament
 
 GROUP = 8
-STEPS = 80
+STEPS = 800
+TOURNAMENT_STEPS = 80
 SIZE = 16
 GROUPS = 16
+
+
+def history_for_update(update):
+    if update <= 200:
+        return 4
+    if update <= 325:
+        return 8
+    if update <= 475:
+        return 16
+    return HISTORY
 
 
 def advantages(rewards, group_size):
@@ -40,25 +52,26 @@ def make_rollout(policy, opponent, group_size=1):
     if policy.bias.is_cuda and group_size > 1:
         decide = CudaGraphModule(decide)
     local = (policy.local, opponent.local)
-    return partial(rollout, decide, policy.bias.device, local, group_size)
+    history = max(policy.history, opponent.history)
+    return partial(rollout, decide, policy.bias.device, local, group_size, history)
 
 
 @torch.no_grad()
-def rollout(decide, device, local, group_size, seeds, side, steps=STEPS):
+def rollout(decide, device, local, group_size, length, seeds, side, steps=STEPS):
     records = []
     with Arena(seeds, local if side == 0 else local[::-1]) as arena:
         obs = arena.step()
-        history = obs.to(device).unsqueeze(2).expand(-1, -1, HISTORY, -1)
+        history = obs.to(device).unsqueeze(2).expand(-1, -1, length, -1)
         alive = (obs[:, :, 6] > 0).all(0)
         for _ in range(steps):
             frames = history[side]
             action, rival, logp = decide(frames, history[1 - side])
             pair = torch.stack([action, rival] if side == 0 else [rival, action])
             if group_size > 1:
-                records.append((frames, action, logp, alive))
+                records.append((frames[:, -1].clone(), action, logp, alive))
             obs = arena.step(pair.byte())
             alive = (obs[:, :, 6] > 0).all(0)
-            if group_size == 1 and not alive.any():
+            if not alive.any():
                 break
             history = torch.cat([history[:, :, 1:], obs.to(device).unsqueeze(2)], dim=2)
 
@@ -75,19 +88,22 @@ def rollout(decide, device, local, group_size, seeds, side, steps=STEPS):
     advantage = advantages(reward, group_size)
     frames, actions, logp, alive = (torch.stack(col, dim=1) for col in zip(*records))
     valid = alive.to(device)
-    firing = (actions[..., 2] != 0) & (frames[..., -1, 7] > 0)
+    firing = (actions[..., 2] != 0) & (frames[..., 7] > 0)
+    prefix = frames[:, :1].expand(-1, length - 1, -1)
+    frames = torch.cat((prefix, frames), 1).unfold(1, length, 1).transpose(2, 3)
     mask = torch.ones_like(actions, dtype=torch.bool)
     mask[..., 3:] = firing[..., None]
-    return TensorDict(
+    data = TensorDict(
         {
             "frames": frames,
             "actions": actions,
             "old": logp,
             "mask": mask,
-            "advantage": advantage[:, None, None, None].expand(-1, steps, 1, 1),
+            "advantage": advantage[:, None, None, None].expand(-1, valid.size(1), 1, 1),
         },
         batch_size=valid.shape,
-    )[valid]
+    )
+    return data, valid
 
 
 def grpo(policy):
@@ -124,14 +140,32 @@ def evaluate(policy, opponents, count=128, seed=700001):
     return results
 
 
-class Opponents:
-    local = True
+class Population:
+    def __init__(self, bots, opponents=False):
+        self.model = bots[0]
+        self.local = self.model.local
+        self.history = self.model.history
+        self.bias = self.model.bias
+        self.opponents = opponents
+        self.params, self.buffers = stack_module_state(bots)
 
-    def __init__(self, bot):
-        self.pair = [copy.deepcopy(bot) for _ in range(2)]
+    @torch.no_grad()
+    def refresh(self, bots):
+        for name, value in self.params.items():
+            torch.stack([b.get_parameter(name) for b in bots], out=value)
 
     def __call__(self, frames):
-        return torch.cat([bot(x) for bot, x in zip(self.pair, frames.chunk(2))])
+        def predict(params, buffers, x):
+            return functional_call(self.model, (params, buffers), x)
+
+        if self.opponents:
+            frames = frames.unflatten(0, (SIZE, 2, -1)).transpose(0, 1).flatten(1, 2)
+        else:
+            frames = frames.unflatten(0, (SIZE, -1))
+        logits = vmap(predict)(self.params, self.buffers, frames)
+        if self.opponents:
+            logits = logits.unflatten(1, (SIZE, -1)).transpose(0, 1)
+        return logits.reshape(-1, 5, 9)
 
 
 def train(out, updates, seed, previous=None, device="cpu"):
@@ -154,24 +188,39 @@ def train(out, updates, seed, previous=None, device="cpu"):
             optimizer.load_state_dict(state)
     folder = out / "round-1"
     folder.mkdir(parents=True)
-    opponents = Opponents(bots[0])
-    players = [make_rollout(bot, opponents, GROUP) for bot in bots]
+    length = None
     for step in range(start, updates):
-        if step == start or step % 10 == 0:
+        window = history_for_update(step + 1)
+        if window != length:
+            length = window
+            for bot in bots:
+                bot.history = length
+            learners = Population(bots)
+            opponents = Population(bots[:2], opponents=True)
+            play = make_rollout(learners, opponents, GROUP)
             rivals = copy.deepcopy(bots)
-        for opponent, index in zip(opponents.pair, rng.choice(SIZE, 2, replace=False)):
-            opponent.load_state_dict(rivals[index].state_dict())
+        elif step % 10 == 0:
+            rivals = copy.deepcopy(bots)
+        opponents.refresh([rivals[i] for i in rng.choice(SIZE, 2, replace=False)])
+        learners.refresh(bots)
         seeds = rng.integers(1, 2**32, GROUPS, dtype=np.uint32).repeat(GROUP)
-        batches = [play(seeds, step % 2) for play in players]
-        for batch, (objective, optimizer) in zip(batches, trainers):
-            optimize(objective, optimizer, batch)
+        data, valid = play(np.tile(seeds, SIZE), step % 2)
+        for (objective, optimizer), rows, mask in zip(
+            trainers, data.chunk(SIZE), valid.chunk(SIZE), strict=True
+        ):
+            optimize(objective, optimizer, rows[mask])
         if step == start or (step + 1) % 10 == 0 or step + 1 == updates:
             print(f"Update {step + 1}/{updates}", flush=True)
 
-    scores = tournament(bots, seed + updates, STEPS)
+    scores = tournament(bots, seed + updates, TOURNAMENT_STEPS)
     for i, bot in enumerate(bots):
         torch.save(
-            {"local": True, "policy": bot.state_dict(), "update": updates},
+            {
+                "local": bot.local,
+                "policy": bot.state_dict(),
+                "update": updates,
+                "history": bot.history,
+            },
             folder / f"{i}.pt",
         )
     torch.save([opt.state_dict() for _, opt in trainers], out / "optimizers.pt")
@@ -180,6 +229,7 @@ def train(out, updates, seed, previous=None, device="cpu"):
         "scores": scores,
         "seed": seed,
         "start": start,
+        "history": length,
         "updates": updates,
     }
     (out / "metrics.jsonl").write_text(json.dumps(row) + "\n")

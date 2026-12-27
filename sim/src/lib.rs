@@ -403,13 +403,13 @@ mod browser {
     use super::*;
     use std::cell::RefCell;
     thread_local! {
-        static BOT: RefCell<bot::Bot> = RefCell::new(bot::Bot::new(1, false));
+        static BOT: RefCell<bot::Bot> = RefCell::new(bot::Bot::new(1));
         static GAME: RefCell<Duel> = RefCell::new(Duel::default());
         static VIEW: RefCell<[f32; 16+SLOTS*8]> = const { RefCell::new([0.; 16+SLOTS*8]) };
     }
     #[unsafe(no_mangle)]
-    pub extern "C" fn reset(seed: u32, fixed: bool) {
-        BOT.with_borrow_mut(|b| *b = bot::Bot::new(seed, fixed));
+    pub extern "C" fn reset(seed: u32) {
+        BOT.with_borrow_mut(|b| *b = bot::Bot::new(seed));
         GAME.with_borrow_mut(|g| {
             *g = Duel {
                 rng: Random(seed.max(1)),

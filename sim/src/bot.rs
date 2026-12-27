@@ -1,6 +1,10 @@
 use super::{controls::*, *};
 use std::array::from_fn;
 
+const HISTORY: usize = 34;
+const LAST: usize = HISTORY - 1;
+const DECISION_TICKS: u32 = 3;
+
 #[repr(C)]
 struct Linear<const I: usize, const O: usize> {
     weight: [[f32; I]; O],
@@ -22,15 +26,15 @@ impl<const I: usize, const O: usize> Linear<I, O> {
 
 #[repr(C)]
 struct Norm {
-    scale: [f32; 64],
-    bias: [f32; 64],
+    scale: [f32; 128],
+    bias: [f32; 128],
 }
 
 impl Norm {
-    fn residual(&self, x: [f32; 64], y: [f32; 64]) -> [f32; 64] {
-        let z: [f32; 64] = from_fn(|i| x[i] + y[i]);
-        let mean = z.iter().sum::<f32>() / 64.;
-        let variance = z.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / 64.;
+    fn residual(&self, x: [f32; 128], y: [f32; 128]) -> [f32; 128] {
+        let z: [f32; 128] = from_fn(|i| x[i] + y[i]);
+        let mean = z.iter().sum::<f32>() / 128.;
+        let variance = z.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / 128.;
         let std = (variance + 1e-5).sqrt();
         from_fn(|i| (z[i] - mean) / std * self.scale[i] + self.bias[i])
     }
@@ -38,41 +42,39 @@ impl Norm {
 
 #[repr(C)]
 struct Policy {
-    position: [[f32; 64]; 4],
-    embed: Linear<32, 64>,
-    qkv: Linear<64, 192>,
-    project: Linear<64, 64>,
+    position: [[f32; 128]; HISTORY],
+    embed: Linear<32, 128>,
+    qkv: Linear<128, 384>,
+    project: Linear<128, 128>,
     norm1: Norm,
-    expand: Linear<64, 128>,
-    contract: Linear<128, 64>,
+    expand: Linear<128, 256>,
+    contract: Linear<256, 128>,
     norm2: Norm,
-    output: Linear<64, 45>,
+    output: Linear<128, 45>,
     local: u32,
+    history: u32,
     reference: [f32; 5],
 }
 
-const FINALISTS: usize = 3;
-const DECISION_TICKS: u32 = 3;
-
-const fn tournament_finalists() -> [Policy; FINALISTS] {
-    let (ids, data) = include_bytes!("../../web/public/bots.bin").split_at(FINALISTS);
+const fn champion() -> Policy {
+    let (id, data) = include_bytes!("../../web/public/bots.bin")
+        .split_first()
+        .unwrap();
     let (bots, extra) = data.as_chunks::<{ size_of::<Policy>() }>();
     assert!(extra.is_empty() && bots.len() == 16);
-    let [a, b, c] = [ids[0] as usize, ids[1] as usize, ids[2] as usize];
-    assert!(a != b && b != c && a != c);
-    unsafe { std::mem::transmute([bots[a], bots[b], bots[c]]) }
+    unsafe { std::mem::transmute(bots[*id as usize]) }
 }
 
 thread_local! {
-    static POLICIES: std::cell::RefCell<[Policy; FINALISTS]> = const {
-        std::cell::RefCell::new(tournament_finalists())
+    static POLICY: std::cell::RefCell<Policy> = const {
+        std::cell::RefCell::new(champion())
     };
 }
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
 pub extern "C" fn policy_ptr() -> *mut u8 {
-    POLICIES.with(|policies| policies.as_ptr().cast())
+    POLICY.with(|policy| policy.as_ptr().cast())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -89,26 +91,30 @@ fn softmax<const N: usize>(x: [f32; N]) -> [f32; N] {
 }
 
 impl Policy {
-    fn logits(&self, frames: &[Observation; 4]) -> [f32; 45] {
-        let tokens: [[f32; 64]; 4] = from_fn(|t| {
+    fn logits(&self, frames: &[Observation; HISTORY]) -> [f32; 45] {
+        let first = HISTORY - (self.history as usize).clamp(1, HISTORY);
+        let mut qkv = [[0.; 384]; HISTORY];
+        let mut last = [0.; 128];
+        for t in first..HISTORY {
             let x = self.embed.apply(&frames[t]);
-            from_fn(|i| x[i] + self.position[t][i])
-        });
-        let qkv = tokens.map(|x| self.qkv.apply(&x));
-        let mut context = [0.; 64];
-        for start in (0..64).step_by(16) {
-            let scores: [f32; 4] = from_fn(|t| {
-                (start..start + 16)
-                    .map(|i| qkv[3][i] * qkv[t][64 + i])
+            last = from_fn(|i| x[i] + self.position[t][i]);
+            qkv[t] = self.qkv.apply(&last);
+        }
+        let mut context = [0.; 128];
+        for start in (0..128).step_by(32) {
+            let mut scores = [f32::NEG_INFINITY; HISTORY];
+            for t in first..HISTORY {
+                scores[t] = (start..start + 32)
+                    .map(|i| qkv[LAST][i] * qkv[t][128 + i])
                     .sum::<f32>()
-                    / 4.
-            });
+                    / 32f32.sqrt();
+            }
             let weights = softmax(scores);
-            for i in start..start + 16 {
-                context[i] = (0..4).map(|t| weights[t] * qkv[t][128 + i]).sum();
+            for i in start..start + 32 {
+                context[i] = (first..HISTORY).map(|t| weights[t] * qkv[t][256 + i]).sum();
             }
         }
-        let x = self.norm1.residual(tokens[3], self.project.apply(&context));
+        let x = self.norm1.residual(last, self.project.apply(&context));
         let hidden = self.expand.apply(&x).map(|v| v.max(0.));
         let out = self.norm2.residual(x, self.contract.apply(&hidden));
         self.output.apply(&out)
@@ -116,47 +122,31 @@ impl Policy {
 }
 
 pub(super) struct Bot {
-    frames: [Observation; 4],
+    frames: [Observation; HISTORY],
     rng: Random,
-    policy: usize,
-    next_switch: u32,
     action: Action,
     redraw: bool,
 }
 
 impl Bot {
-    pub(super) fn new(seed: u32, fixed: bool) -> Self {
+    pub(super) fn new(seed: u32) -> Self {
         Self {
-            frames: [[0.; 32]; 4],
+            frames: [[0.; 32]; HISTORY],
             rng: Random((seed ^ 0xbc8ec817).max(1)),
-            policy: 0,
-            next_switch: if fixed { u32::MAX } else { 0 },
             action: Action::default(),
             redraw: false,
         }
     }
 
-    fn switch_policy(&mut self, ticks: u32) {
-        let choices = if ticks == 0 { FINALISTS } else { FINALISTS - 1 };
-        self.policy = (self.policy + 1 + self.rng.next() as usize % choices) % FINALISTS;
-        let min = (2 * HZ).div_ceil(DECISION_TICKS);
-        let max = 5 * HZ / DECISION_TICKS;
-        self.next_switch = ticks + (min + self.rng.next() % (max - min + 1)) * DECISION_TICKS;
-    }
-
     pub(super) fn act(&mut self, game: &Duel) -> Action {
         if game.ticks.is_multiple_of(DECISION_TICKS) {
-            if game.ticks >= self.next_switch && !game.finished() {
-                self.switch_policy(game.ticks);
-            }
-            let logits = POLICIES.with_borrow(|policies| {
-                let policy = &policies[self.policy];
+            let logits = POLICY.with_borrow(|policy| {
                 let obs = observe(game, 1, policy.local != 0);
                 if game.ticks == 0 {
                     self.frames.fill(obs);
                 } else {
                     self.frames.rotate_left(1);
-                    self.frames[3] = obs;
+                    self.frames[LAST] = obs;
                 }
                 policy.logits(&self.frames)
             });
@@ -186,46 +176,33 @@ impl Bot {
 
 #[test]
 fn exported_policy_matches_pytorch() {
-    let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / 64. - 1.));
-    POLICIES.with_borrow(|policies| {
-        for policy in policies {
-            let result = policy.logits(&frames);
-            for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
-                assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
-            }
+    let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / (HISTORY * 16) as f32 - 1.));
+    POLICY.with_borrow(|policy| {
+        let result = policy.logits(&frames);
+        for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
+            assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
         }
     });
 }
 
 #[test]
-fn rotating_and_manual_opponents() {
-    let game = Duel::default();
-    let mut starts = [false; FINALISTS];
-    for seed in 1..=64 {
-        let mut bot = Bot::new(seed, false);
-        bot.act(&game);
-        starts[bot.policy] = true;
-    }
-    assert!(starts.into_iter().all(|seen| seen));
-
-    for fixed in [false, true] {
-        let mut game = Duel::default();
-        let mut bot = Bot::new(7, fixed);
-        let mut last = 0;
-        for tick in 0..20 * HZ {
-            let previous = bot.policy;
-            let action = bot.act(&game);
-            if fixed {
-                assert_eq!(bot.policy, 0);
-            } else if tick != 0 && previous != bot.policy {
-                assert!((2 * HZ..=5 * HZ).contains(&(tick - last)));
-                last = tick;
-            } else {
-                assert!(tick - last < 5 * HZ);
-            }
-            game.advance([Action::default(), action], false);
+fn bot_remembers_the_last_34_decisions() {
+    let mut bot = Bot::new(7);
+    let mut game = Duel::default();
+    let mut expected = Vec::new();
+    for tick in 0..(HISTORY as u32 + 2) * DECISION_TICKS {
+        if tick.is_multiple_of(DECISION_TICKS) {
+            expected.push(observe(&game, 1, true));
         }
+        bot.act(&game);
+        if tick == 0 {
+            assert_eq!(bot.frames, [expected[0]; HISTORY]);
+        }
+        let mut player = Action::default();
+        player.right = if tick < 40 { 1. } else { -1. };
+        game.advance([player, Action::default()], false);
     }
+    assert_eq!(bot.frames, expected[2..]);
 }
 
 #[test]
@@ -236,7 +213,7 @@ fn trained_bot_defeats_stationary_archer() {
             rng: Random(seed),
             ..Duel::default()
         };
-        let mut bot = Bot::new(seed, false);
+        let mut bot = Bot::new(seed);
         while !game.finished() && game.ticks < HZ * 12 {
             let player = Action {
                 draw: game.ticks >= 2 * HZ,

@@ -13,7 +13,7 @@ Use the default two-update pilot for debugging. It runs training and the tournam
 Once the pilot works, request a larger run explicitly.
 
 ```
-npm run train -- duel-01 --updates 600
+npm run train -- duel-01 --updates 750
 npm run dev
 ```
 
@@ -30,7 +30,7 @@ npm run train -- duel-02 --from-run runs/pilot-01 --updates 200 --seed 45
 
 Open `/?bots=pilot` on the development server to try the preview. Previews stay in `web/rosters/` and never ship in the production build. To make a finished run the default, use `npm run export-bot runs/duel-02` and rebuild the game.
 
-The continuation command restores the bots and their optimizer states. It runs 198 more updates with a new opponent snapshot and seed. The update count includes previous training.
+The continuation command restores the GRPO checkpoints, optimizer states, validation opponents, and stopping progress. The update cap includes all previous updates, including any that training discarded. Checkpoints from the earlier fixed schedule lack this information.
 
 If you lose the connection, use the printed training call ID with `npm run train -- duel-01 --recover fc-...` to download the result without paying for another run.
 
@@ -38,20 +38,19 @@ If you lose the connection, use the printed training call ID with `npm run train
 
 Each bot uses a single transformer layer of width 128. Training duels last up to 120 seconds. Bots make a decision every 0.15 seconds and gradually gain access to more observations.
 
-| Updates | Observations | History |
-| --- | ---: | ---: |
-| 1 to 200 | 4 | 0.45 s |
-| 201 to 325 | 8 | 1.05 s |
-| 326 to 475 | 16 | 2.25 s |
-| 476 onward | 34 | 4.95 s |
+Memory grows from 4 to 8 to 16 to 34 observations, covering 0.45 to 4.95 seconds. At update 100, training freezes a copy of all 16 bots as validation opponents. At each later memory increase, the best roster from the previous stage becomes the new validation group.
 
-The original run tested Bot 6 against six fixed opponents to select checkpoints before increasing memory. It kept 600 of 750 updates. New runs follow the table directly and skip checkpoint selection.
+Every 25 updates, the current roster plays 2,048 duels against that fixed group using the same seeds and both sides. Only wins count. Training saves every new high, but only a gain of at least two percentage points since the last qualifying check restarts the 100-update wait. Smaller gains can add up across checks.
+
+After at least 150 updates at a memory length, training can advance when the wait expires. It restores the best weights and optimizer states before advancing. At 34 observations it stops instead.
+
+`--updates` caps the total work. New runs with at least 650 updates reserve 150 updates for each later memory length. If a stage uses its share, training advances from its best checkpoint even if the win rate still improves. Shorter runs can end before reaching 34 observations. The run records each check, total updates, and retained updates in `metrics.jsonl`.
 
 Each update picks two random opponents from a copy of the population that refreshes every ten updates. Each learner plays 64 duels against each opponent. Groups of eight share the starting seed and opponent sampling noise.
 
 Each bot earns one point for a win, zero for a draw, or minus one for a loss, plus its remaining health fraction minus its opponent's. GRPO normalizes this reward within each group of eight and trains each bot for two passes over its own games.
 
-A final round robin ranks all 16 bots. Each pair plays 16 times per side with a 12-second limit. Wins earn one point and draws earn half. The run saves the winner as `best.pt`, all policies under `round-1/`, and the optimizer states in `optimizers.pt`.
+A round robin ranks all 16 bots. Each pair plays 16 times per side with a 12-second limit. Wins earn one point and draws earn half. The tournament winner becomes `best.pt`. Training keeps all 16 checkpoints under `round-1/` and saves optimizer states in `optimizers.pt`.
 
 ## Local checks
 
@@ -60,8 +59,10 @@ npm run test:training
 npm run build
 ```
 
-To compare two saved policies after building the native simulator with the training tests, run the following command.
+Compare both champions against the same separate roster. Use the overall win rate to judge performance across opponents. A single matchup can favor one strategy even when another strategy beats it consistently.
 
 ```
-uv run --python 3.12 --with-requirements training/requirements.txt python -m training.evaluate runs/duel-01/best.pt runs/duel-02/best.pt
+for run in duel-01 duel-02; do
+  uv run --python 3.12 --with-requirements training/requirements.txt python -m training.evaluate "runs/$run/best.pt" runs/duel-03/round-1/*.pt --per-side 32
+done
 ```

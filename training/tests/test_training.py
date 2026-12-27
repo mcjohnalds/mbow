@@ -11,14 +11,19 @@ import torch
 from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
+from training.evaluate import summarize
 from training.policy import Policy
 from training.train import (
     GROUP,
+    WINDOWS,
     advantages,
-    history_for_update,
+    evaluate,
+    live_slots,
     make_rollout,
     optimize,
+    plateau,
     sample,
+    stage_limit,
     train,
 )
 
@@ -51,25 +56,73 @@ class TrainingTest(unittest.TestCase):
         action = sample(torch.zeros(6, 5, 9), 3)
         torch.testing.assert_close(action, action[::3].repeat_interleave(3, dim=0))
 
+    def test_opponent_comparison_includes_draws_and_reuses_match_seeds(self):
+        samples = []
+
+        def play(seeds, side):
+            samples.append((seeds.tolist(), side, torch.rand(1).item()))
+            return {"wins": 1, "losses": 2, "draws": 1}
+
+        with patch("training.train.make_rollout", return_value=play):
+            for _ in range(2):
+                results = evaluate(None, {"a": None, "b": None}, count=4, seed=10)
+                torch.rand(5)
+        self.assertEqual(samples[:4], samples[4:])
+        self.assertEqual([s[0][0] for s in samples[:4]], [10, 10, 14, 14])
+        self.assertEqual(
+            summarize(results), {"wins": 4, "losses": 8, "draws": 4, "win_rate": 0.25}
+        )
+
     def test_history_curriculum(self):
         policy = Policy().eval()
         frames = torch.randn(3, 34, 32)
-        for update, length in (
-            (1, 4),
-            (200, 4),
-            (201, 8),
-            (325, 8),
-            (326, 16),
-            (475, 16),
-            (476, 34),
-            (600, 34),
-        ):
-            policy.history = history_for_update(update)
-            self.assertEqual(policy.history, length)
+        for length in WINDOWS:
+            policy.history = length
             tokens = policy.embed(frames[:, -length:]) + policy.position[-length:]
             last = policy.encoder(tokens)[:, -1]
             expected = policy.output(last).view(3, 5, 9) + policy.bias
             torch.testing.assert_close(policy(frames), expected)
+
+    def test_small_records_do_not_reset_patience(self):
+        checks = []
+        stage = {"start": 325, "checks": checks}
+        for step, wins in enumerate(
+            [563, 658, 820, 898, 1006, 1134, 1105, 1168, 1081, 1164], 1
+        ):
+            checks.append({"update": 325 + step * 25, "win_rate": wins / 2048})
+            self.assertEqual(plateau(stage), step == 10)
+        checks[-1]["win_rate"] = 1175 / 2048
+        self.assertFalse(plateau(stage))
+
+    def test_budget_leaves_room_for_long_memory(self):
+        stages = []
+        start = 0
+        for end in [300, 450, 600, 750]:
+            stages.append({"start": start})
+            self.assertEqual(stage_limit(750, stages), end)
+            start = end
+        self.assertEqual(stage_limit(2, [{"start": 0}]), 2)
+
+    def test_skip_finished_games_without_changing_decisions(self):
+        alive = torch.zeros(4, 16, dtype=torch.bool)
+        alive[0, ::6] = True
+        alive[2, 5] = True
+        alive[3, -1] = True
+        slots = live_slots(alive.flatten(), 4).view(4, -1)
+        self.assertEqual(slots.shape, (4, 4))
+        self.assertTrue((slots // 16 == torch.arange(4)[:, None]).all())
+        self.assertEqual(alive.flatten()[slots].sum(), alive.sum())
+        policy = Policy().eval()
+        play = make_rollout(policy, policy, GROUP)
+        seeds = np.arange(8)
+        torch.manual_seed(7)
+        full, _ = play(seeds, 0, steps=16)
+        slots = torch.tensor([6, 3, 0, 7])
+        torch.manual_seed(7)
+        with patch("training.train.live_slots", return_value=slots):
+            partial, _ = play(seeds, 0, steps=16)
+        for key in ("actions", "old", "frames"):
+            torch.testing.assert_close(partial[key][slots], full[key][slots])
 
     def test_grpo_changes_only_the_learner(self):
         policy = Policy(history=34).eval()
@@ -92,6 +145,44 @@ class TrainingTest(unittest.TestCase):
         )
         self.assertFalse(torch.equal(before, policy.output.weight))
         self.assertTrue(torch.equal(before, opponent.output.weight))
+
+    def test_plateau_restores_weights_and_optimizer_across_resume(self):
+        def short_rollout(bot, opponent, group):
+            play = make_rollout(bot, opponent, group)
+            return lambda *args: play(*args, steps=2)
+
+        rates = [0.4, 0.5, 0.5, 0.3] + [0.4, 0.3, 0.2] * 3
+        with (
+            TemporaryDirectory() as tmp,
+            redirect_stdout(None),
+            patch("training.train.SIZE", 2),
+            patch("training.train.GROUPS", 2),
+            patch("training.train.CHECK_EVERY", 1),
+            patch("training.train.PATIENCE", 2),
+            patch("training.train.MIN_STAGE", 3),
+            patch("training.train.validate", side_effect=rates) as validate,
+            patch("training.train.make_rollout", side_effect=short_rollout),
+            patch("training.train.tournament", return_value=[1, 0]),
+        ):
+            first = Path(tmp) / "first"
+            second = Path(tmp) / "second"
+            final = Path(tmp) / "final"
+            train(first, 3, 44)
+            train(second, 5, 45, first)
+            for name in ("round-1/0.pt", "optimizers.pt"):
+                original = torch.load(first / name, weights_only=True)
+                restored = torch.load(second / name, weights_only=True)
+                torch.testing.assert_close(original, restored)
+            train(final, 20, 46, second)
+            row = json.loads((final / "metrics.jsonl").read_text())
+            self.assertEqual((row["updates"], row["retained"]), (14, 6))
+            self.assertEqual([s["best"] for s in row["stages"]], [3, 6, 9, 12])
+            self.assertEqual([s["reference"] for s in row["stages"]], [4, 4, 8, 16])
+            self.assertEqual([s["history"] for s in row["stages"]], list(WINDOWS))
+            self.assertTrue(all(s["plateau"] for s in row["stages"]))
+            self.assertEqual(validate.call_count, len(rates))
+            saved = torch.load(final / "optimizers.pt", weights_only=True)
+            self.assertEqual(saved[0]["state"][0]["step"].item(), 12)
 
     def test_tournament_pairs_every_bot_on_both_sides(self):
         from torch.nn.attention import SDPBackend, sdpa_kernel

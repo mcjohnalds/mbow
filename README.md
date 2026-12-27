@@ -25,7 +25,7 @@ uvx modal@1.7.1 token new --activate --verify
 npm run train pilot-01
 ```
 
-The default two-update pilot checks training and leaves the game roster alone. Once it works, use `npm run train -- duel-01 --updates 600` for the full memory curriculum. It trains 16 bots from scratch with GRPO and exports the final roster. [Training and playtesting](training/README.md)
+The default two-update pilot checks training and leaves the game roster alone. Once it works, use `npm run train -- duel-01 --updates 750` to train 16 bots from scratch with GRPO for up to 750 updates. Training expands memory as progress slows and reserves time for every memory length. [Training and playtesting](training/README.md)
 
 ## Deploy
 

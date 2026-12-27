@@ -8,6 +8,7 @@ import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from .export import export
+from .policy import HISTORY
 from .train import SIZE, train
 
 PILOT_UPDATES = 2
@@ -26,7 +27,7 @@ image = (
 
 
 def files(folder):
-    names = ["metrics.jsonl", "optimizers.pt"]
+    names = ["metrics.jsonl", "optimizers.pt", "panel.pt"]
     names.extend(f"round-1/{i}.pt" for i in range(SIZE))
     return {name: (folder / name).read_bytes() for name in names}
 
@@ -41,7 +42,7 @@ def write(folder, blobs):
         path.write_bytes(data)
 
 
-@app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=1800)
+@app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=7200)
 def learn(updates, seed, previous):
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
@@ -68,7 +69,7 @@ def main(argv=None):
         "--updates",
         type=int,
         default=PILOT_UPDATES,
-        help="Total updates per bot (default %(default)s for a pilot)",
+        help="Maximum total updates per bot (default %(default)s for a pilot)",
     )
     parser.add_argument("--seed", type=int, default=44)
     args = parser.parse_args(argv)
@@ -92,10 +93,12 @@ def main(argv=None):
             )
             if row["updates"] >= args.updates:
                 parser.error("Continue with a higher update count")
-            if "history" not in row:
+            if "stages" not in row:
                 parser.error(
-                    "Start a new run. This checkpoint predates the memory curriculum."
+                    "Start a new run. This checkpoint predates adaptive memory."
                 )
+            if row["stages"][-1]["plateau"] and row["history"] == HISTORY:
+                parser.error("Training already stopped at maximum memory")
             previous = files(args.from_run)
         with modal.enable_output(), app.run(detach=True):
             call = learn.spawn(args.updates, args.seed, previous)

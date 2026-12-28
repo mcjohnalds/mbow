@@ -19,7 +19,7 @@ npm run dev
 
 Modal trains 16 bots from scratch on a GPU. It needs no previous bots or recorded duels. Runs above two updates replace `web/public/bots.bin` unless you pass `--no-export`.
 
-Terminator plays as one bot for the entire duel. The published game uses Bot 6. Open `/?bots` to choose any opponent with the number buttons or arrow keys.
+Terminator plays as one bot for the entire duel. The published game uses Bot 0. Open `/?bots` to choose any opponent with the number buttons or arrow keys.
 
 ## Preview or continue a run
 

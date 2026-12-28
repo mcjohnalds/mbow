@@ -2,7 +2,7 @@
 
 AI for Minecraft bow duels.
 
-[Play against Bot 6](https://mcjohnalds.github.io/mbow/) or [choose any of the 16 bots](https://mcjohnalds.github.io/mbow/?bots).
+[Play against Bot 0](https://mcjohnalds.github.io/mbow/) or [choose any of the 16 bots](https://mcjohnalds.github.io/mbow/?bots).
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 

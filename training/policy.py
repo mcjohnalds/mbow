@@ -23,8 +23,6 @@ class Policy(nn.Module):
         nn.init.orthogonal_(self.output.weight, gain=0.1)
         nn.init.zeros_(self.output.bias)
         bias = torch.zeros(len(HEADS), max(HEADS))
-        bias[1, 0] = 1.5
-        bias[2, 0] = 2.5
         bias[torch.arange(max(HEADS)) >= torch.tensor(HEADS)[:, None]] = -1e9
         self.register_buffer("bias", bias)
 

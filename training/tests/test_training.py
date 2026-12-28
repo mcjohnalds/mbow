@@ -12,7 +12,7 @@ from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
 from training.evaluate import summarize
-from training.policy import Policy
+from training.policy import HEADS, Policy
 from training.train import (
     GROUP,
     WINDOWS,
@@ -72,6 +72,13 @@ class TrainingTest(unittest.TestCase):
         self.assertEqual(
             summarize(results), {"wins": 4, "losses": 8, "draws": 4, "win_rate": 0.25}
         )
+
+    def test_initial_bias_only_masks_invalid_actions(self):
+        policy = Policy()
+        bias = policy.bias + policy.output.bias.view_as(policy.bias)
+        for row, size in zip(bias, HEADS, strict=True):
+            self.assertTrue((row[:size] == 0).all())
+            self.assertTrue((row[size:] == -1e9).all())
 
     def test_history_curriculum(self):
         policy = Policy().eval()

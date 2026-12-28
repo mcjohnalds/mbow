@@ -4,7 +4,7 @@ from torch.distributions import Categorical
 
 WIDTH = 128
 HISTORY = 34
-HEADS = (9, 3, 3, 7, 7)
+HEADS = (9, 3, 3, 9, 9)
 
 
 class Policy(nn.Module):

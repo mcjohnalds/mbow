@@ -1,4 +1,5 @@
 use super::*;
+use std::f32::consts::FRAC_PI_2;
 
 pub(super) type Decision = [u8; 5];
 pub(super) type Observation = [f32; 32];
@@ -87,10 +88,15 @@ pub(super) fn decode(
     side: usize,
     [movement, stance, bow, yaw, pitch]: Decision,
 ) -> Action {
+    const LIMIT: f32 = 70_f32.to_radians();
+    const YAW: [f32; 9] = [-0.13, -0.06, -0.025, 0., 0.025, 0.06, 0.13, -LIMIT, LIMIT];
+    const PITCH: [f32; 9] = [-0.12, -0.06, 0., 0.04, 0.08, 0.14, 0.23, -LIMIT, LIMIT];
     let me = game.players[side];
     let Vec3(x, y, z) = game.players[1 - side].pos - me.pos;
-    let yaw_offset = [-0.13, -0.06, -0.025, 0., 0.025, 0.06, 0.13][yaw.min(6) as usize];
-    let pitch_offset = [-0.12, -0.06, 0., 0.04, 0.08, 0.14, 0.23][pitch.min(6) as usize];
+    let yaw_offset = YAW[yaw.min(8) as usize];
+    let pitch_offset = PITCH[pitch.min(8) as usize];
+    let elevation =
+        (y + HEIGHT / 2. - EYE + 0.1 + if stance == 2 { 0.35 } else { 0. }).atan2(x.hypot(z));
     Action {
         forward: (movement / 3) as f32 - 1.,
         right: (movement % 3) as f32 - 1.,
@@ -99,8 +105,6 @@ pub(super) fn decode(
         sprint: true,
         draw: bow == 0,
         yaw: (-x).atan2(-z) + if bow == 0 { 0. } else { yaw_offset },
-        pitch: (y + HEIGHT / 2. - EYE + 0.1 + if stance == 2 { 0.35 } else { 0. })
-            .atan2(x.hypot(z))
-            + pitch_offset,
+        pitch: (elevation + pitch_offset).clamp(-FRAC_PI_2, FRAC_PI_2),
     }
 }

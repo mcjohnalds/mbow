@@ -290,6 +290,18 @@ fn stronger_hit_during_cooldown_only_adds_excess_damage() {
 }
 
 #[test]
+fn aim_offsets_reach_seventy_degrees_on_both_axes() {
+    let mut game = Duel::default();
+    game.players[1].pos = Vec3(3., 1., 8.);
+    let center = controls::decode(&game, 0, [4, 0, 1, 3, 2]);
+    for (index, degrees) in [(7, -70.), (8, 70.)] {
+        let aim = controls::decode(&game, 0, [4, 0, 1, index, index]);
+        assert!(((aim.yaw - center.yaw).to_degrees() - degrees).abs() < 0.001);
+        assert!(((aim.pitch - center.pitch).to_degrees() - degrees).abs() < 0.001);
+    }
+}
+
+#[test]
 fn local_view_tracks_motion_aim_walls_and_arrows_through_half_turn() {
     let mut g = Duel::default();
     assert_eq!(

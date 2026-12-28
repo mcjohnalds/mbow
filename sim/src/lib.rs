@@ -19,6 +19,7 @@ const SPAWN_Z: f32 = DEPTH - 2.;
 #[repr(C)]
 pub struct Vec3(pub f32, pub f32, pub f32);
 
+#[derive(Clone)]
 struct Random(u32);
 
 impl Random {
@@ -316,6 +317,7 @@ impl Arrow {
     }
 }
 
+#[derive(Clone)]
 pub struct Duel {
     pub players: [Archer; 2],
     pub arrows: [Arrow; SLOTS],

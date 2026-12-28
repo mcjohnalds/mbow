@@ -8,6 +8,18 @@ HISTORY = 34
 HEADS = (9, 3, 3, 9, 9)
 
 
+class Regret(nn.Sequential):
+    def __init__(self, strength):
+        super().__init__(
+            nn.Linear(FEATURES, WIDTH),
+            nn.ReLU(),
+            nn.Linear(WIDTH, WIDTH),
+            nn.ReLU(),
+            nn.Linear(WIDTH, max(HEADS)),
+        )
+        self.strength = strength
+
+
 class Policy(nn.Module):
     def __init__(self, local=True, history=4, width=WIDTH):
         super().__init__()
@@ -26,6 +38,7 @@ class Policy(nn.Module):
         bias = torch.zeros(len(HEADS), max(HEADS))
         bias[torch.arange(max(HEADS)) >= torch.tensor(HEADS)[:, None]] = -1e9
         self.register_buffer("bias", bias)
+        self.refinements = nn.ModuleDict()
 
     def forward(self, frames):
         tokens = self.embed(frames[:, -self.history :]) + self.position[-self.history :]
@@ -36,7 +49,16 @@ class Policy(nn.Module):
         state = layer.norm2(
             state + layer.linear2(layer.activation(layer.linear1(state)))
         )
-        return self.output(state).view(-1, *self.bias.shape) + self.bias
+        logits = self.output(state).view(-1, *self.bias.shape) + self.bias
+        for key, net in self.refinements.items():
+            head = int(key)
+            n = HEADS[head]
+            regret = net(frames[:, -1])[:, :n].sigmoid()
+            prior = logits[:, head, :n].clone()
+            logits[:, head, :n] = (
+                prior * (1 - regret.amax(-1, keepdim=True)) - net.strength * regret
+            )
+        return logits
 
     def get_dist(self, data, logits_key):
         dist = Categorical(logits=self(data["frames"]), validate_args=False)
@@ -55,5 +77,7 @@ def load(path):
         weights["position"] = torch.cat(
             (policy.position[:-length].detach(), weights["position"])
         )
+    for key, strength in state.get("refinements", {}).items():
+        policy.refinements[key] = Regret(strength)
     policy.load_state_dict(weights)
-    return policy
+    return policy.eval()

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .policy import FEATURES
+from .policy import FEATURES, HEADS
 
 
 @cache
@@ -17,6 +17,8 @@ def load_library():
     lib.create_batch.restype = c.c_void_p
     lib.step_batch.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p, c.c_bool, c.c_bool]
     lib.step_batch.restype = None
+    lib.alternatives.argtypes = [c.c_void_p] + [c.c_size_t] * 5 + [c.c_void_p] * 2
+    lib.alternatives.restype = None
     lib.free_batch.argtypes = [c.c_void_p]
     lib.free_batch.restype = None
     return lib
@@ -52,3 +54,29 @@ class Arena:
             *(local or self.local),
         )
         return obs
+
+
+def alternatives(seeds, tape, side, horizon, hold):
+    seeds = np.ascontiguousarray(seeds, dtype=np.uint32)
+    n, steps = tape.shape[:2]
+    if (
+        seeds.shape != (n,)
+        or tape.shape != (n, steps, 2, len(HEADS))
+        or tape.dtype != torch.uint8
+        or side not in (0, 1)
+        or not 1 <= hold <= horizon <= steps
+    ):
+        raise ValueError("Invalid replay")
+    tape = tape.cpu().contiguous()
+    scores = torch.zeros(n, steps, len(HEADS), max(HEADS))
+    load_library().alternatives(
+        seeds.ctypes.data,
+        n,
+        steps,
+        horizon,
+        hold,
+        side,
+        tape.data_ptr(),
+        scores.data_ptr(),
+    )
+    return scores

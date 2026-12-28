@@ -1,6 +1,7 @@
 use super::*;
 use std::f32::consts::FRAC_PI_2;
 
+pub(super) const HEADS: [usize; 5] = [9, 3, 3, 9, 9];
 pub(super) type Decision = [u8; 5];
 pub(super) const FEATURES: usize = 34;
 pub(super) type Observation = [f32; FEATURES];

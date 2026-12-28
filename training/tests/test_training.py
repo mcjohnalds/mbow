@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torchrl.objectives.llm import GRPOLoss
 
-from training.arena import Arena
+from training.arena import Arena, alternatives
 from training.evaluate import summarize
 from training.policy import FEATURES, HEADS, Policy
 from training.train import (
@@ -47,6 +47,48 @@ class TrainingTest(unittest.TestCase):
                 torch.testing.assert_close(obs[:, :, 6], obs.flip(0)[:, :, 17])
             self.assertEqual(obs[:, :, 6].tolist(), [[1, 0, 1, 0], [0, 1, 0, 1]])
             torch.testing.assert_close(arena.step(actions), obs)
+
+    def test_replay_branches_from_the_same_state_on_both_sides(self):
+        seeds = [11, 12]
+        tape = torch.tensor([4, 0, 0, 3, 4], dtype=torch.uint8).repeat(2, 12, 2, 1)
+        for side in range(2):
+            actions = tape.clone()
+            actions[:, 7, side, 2] = 1
+            scores = alternatives(seeds, actions, side, 5, 1)
+            for aim in (3, 8):
+                actions[:, 7, side, 3] = aim
+                with Arena(seeds) as arena:
+                    for pair in actions.permute(1, 2, 0, 3):
+                        obs = arena.step(pair)
+                margin = obs[side, :, 6] - obs[1 - side, :, 6]
+                torch.testing.assert_close(scores[:, 7, 3, aim], margin)
+            self.assertTrue((scores[:, 7, 3, 3] > scores[:, 7, 3, 8]).all())
+
+    def test_refinement_preserves_other_heads_and_masks(self):
+        from training.policy import load
+        from training.refine import fit
+
+        bot = Policy().eval()
+        x = torch.randn(32, 4, FEATURES)
+        before = bot(x)
+        net = fit(x[:, -1], torch.rand(32, 3), 20, updates=2)
+        bot.refinements["2"] = net
+        with TemporaryDirectory() as tmp:
+            file = Path(tmp) / "refined.pt"
+            torch.save(
+                {
+                    "policy": bot.state_dict(),
+                    "history": 4,
+                    "local": True,
+                    "refinements": {"2": net.strength},
+                },
+                file,
+            )
+            after = load(file)(x)
+        torch.testing.assert_close(after, bot(x))
+        torch.testing.assert_close(after[:, [0, 1, 3, 4]], before[:, [0, 1, 3, 4]])
+        self.assertFalse(torch.equal(after[:, 2], before[:, 2]))
+        self.assertTrue((after[:, 2, 3:] == -1e9).all())
 
     def test_enemy_arrow_age(self):
         with Arena([11]) as arena:

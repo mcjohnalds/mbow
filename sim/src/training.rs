@@ -40,15 +40,65 @@ unsafe extern "C" fn step_batch(
         .for_each(|(i, (game, left, right))| {
             if let Some(input) = decisions.filter(|_| !game.finished()) {
                 let pair = [input[i], input[n + i]];
-                let mut actions = [decode(game, 0, pair[0]), decode(game, 1, pair[1])];
-                game.step(actions);
-                for side in 0..2 {
-                    actions[side].draw = pair[side][2] != 2;
-                }
-                game.step(actions);
-                game.step(actions);
+                advance(game, pair);
             }
             *left = observe(game, 0, local_first);
             *right = observe(game, 1, local_second);
+        });
+}
+
+fn advance(game: &mut Duel, pair: [Decision; 2]) {
+    let mut actions = [decode(game, 0, pair[0]), decode(game, 1, pair[1])];
+    game.step(actions);
+    for side in 0..2 {
+        actions[side].draw = pair[side][2] != 2;
+    }
+    game.step(actions);
+    game.step(actions);
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn alternatives(
+    seeds: *const u32,
+    n: usize,
+    steps: usize,
+    horizon: usize,
+    hold: usize,
+    side: usize,
+    input: *const [Decision; 2],
+    output: *mut [[f32; 9]; 5],
+) {
+    let seeds = unsafe { std::slice::from_raw_parts(seeds, n) };
+    let input = unsafe { std::slice::from_raw_parts(input, n * steps) };
+    let output = unsafe { std::slice::from_raw_parts_mut(output, n * steps) };
+    output
+        .par_chunks_mut(steps)
+        .enumerate()
+        .for_each(|(i, results)| {
+            let mut game = Duel {
+                rng: Random(seeds[i].max(1)),
+                ..Duel::default()
+            };
+            let tape = &input[i * steps..(i + 1) * steps];
+            for (t, out) in results.iter_mut().enumerate() {
+                if game.finished() {
+                    break;
+                }
+                let window = &tape[t..(t + horizon).min(steps)];
+                for (head, count) in HEADS.into_iter().enumerate() {
+                    for choice in 0..count {
+                        let mut branch = game.clone();
+                        for (k, mut actions) in window.iter().copied().enumerate() {
+                            if k < hold {
+                                actions[side][head] = choice as u8;
+                            }
+                            advance(&mut branch, actions);
+                        }
+                        let [me, other] = [side, 1 - side].map(|j| branch.players[j].health as f32);
+                        out[head][choice] = (me - other) / 20.;
+                    }
+                }
+                advance(&mut game, tape[t]);
+            }
         });
 }

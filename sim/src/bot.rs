@@ -56,17 +56,41 @@ struct Policy {
     reference: [f32; 5],
 }
 
-const fn champion() -> Policy {
+#[repr(C)]
+struct Regret {
+    strength: f32,
+    input: Linear<FEATURES, 128>,
+    hidden: Linear<128, 128>,
+    output: Linear<128, 9>,
+}
+
+#[repr(C)]
+struct Agent {
+    policy: Policy,
+    refinements: [Regret; 5],
+}
+
+const fn champion() -> Agent {
     let (id, data) = include_bytes!("../../web/public/bots.bin")
         .split_first()
         .unwrap();
-    let (bots, extra) = data.as_chunks::<{ size_of::<Policy>() }>();
-    assert!(extra.is_empty() && bots.len() == 16);
-    unsafe { std::mem::transmute(bots[*id as usize]) }
+    let (base, extra) = data.split_at(16 * size_of::<Policy>());
+    let bots = base.as_chunks::<{ size_of::<Policy>() }>().0;
+    let refinements = if extra.is_empty() {
+        unsafe { std::mem::zeroed() }
+    } else {
+        let (weights, rest) = extra.as_chunks::<{ size_of::<[Regret; 5]>() }>();
+        assert!(rest.is_empty() && weights.len() == 1);
+        unsafe { std::mem::transmute(weights[0]) }
+    };
+    Agent {
+        policy: unsafe { std::mem::transmute(bots[*id as usize]) },
+        refinements,
+    }
 }
 
 thread_local! {
-    static POLICY: std::cell::RefCell<Policy> = const {
+    static POLICY: std::cell::RefCell<Agent> = const {
         std::cell::RefCell::new(champion())
     };
 }
@@ -81,6 +105,12 @@ pub extern "C" fn policy_ptr() -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn policy_len() -> usize {
     size_of::<Policy>()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn agent_len() -> usize {
+    size_of::<Agent>()
 }
 
 fn softmax<const N: usize>(x: [f32; N]) -> [f32; N] {
@@ -121,6 +151,30 @@ impl Policy {
     }
 }
 
+impl Agent {
+    fn logits(&self, frames: &[Observation; HISTORY]) -> [f32; 45] {
+        let mut logits = self.policy.logits(frames);
+        for ((net, head), valid) in self
+            .refinements
+            .iter()
+            .zip(logits.chunks_exact_mut(9))
+            .zip(HEADS)
+        {
+            if net.strength == 0. {
+                continue;
+            }
+            let x = net.input.apply(&frames[LAST]).map(|v| v.max(0.));
+            let hidden = net.hidden.apply(&x).map(|v| v.max(0.));
+            let regret = net.output.apply(&hidden).map(|v| 1. / (1. + (-v).exp()));
+            let peak = regret[..valid].iter().copied().fold(0., f32::max);
+            for (logit, penalty) in head[..valid].iter_mut().zip(regret) {
+                *logit = *logit * (1. - peak) - net.strength * penalty;
+            }
+        }
+        logits
+    }
+}
+
 pub(super) struct Bot {
     frames: [Observation; HISTORY],
     rng: Random,
@@ -140,15 +194,15 @@ impl Bot {
 
     pub(super) fn act(&mut self, game: &Duel) -> Action {
         if game.ticks.is_multiple_of(DECISION_TICKS) {
-            let logits = POLICY.with_borrow(|policy| {
-                let obs = observe(game, 1, policy.local != 0);
+            let logits = POLICY.with_borrow(|agent| {
+                let obs = observe(game, 1, agent.policy.local != 0);
                 if game.ticks == 0 {
                     self.frames.fill(obs);
                 } else {
                     self.frames.rotate_left(1);
                     self.frames[LAST] = obs;
                 }
-                policy.logits(&self.frames)
+                agent.logits(&self.frames)
             });
             let decision: Decision = from_fn(|head| {
                 let mut roll = self.rng.next() as f64 / 4294967296.;
@@ -178,9 +232,9 @@ impl Bot {
 fn exported_policy_matches_pytorch() {
     let frames =
         from_fn(|t| from_fn(|i| (t * FEATURES + i) as f32 * 2. / (HISTORY * FEATURES) as f32 - 1.));
-    POLICY.with_borrow(|policy| {
-        let result = policy.logits(&frames);
-        for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {
+    POLICY.with_borrow(|agent| {
+        let result = agent.logits(&frames);
+        for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(agent.policy.reference) {
             assert!((result[i] - expected).abs() < 1e-4, "{i} {}", result[i]);
         }
     });

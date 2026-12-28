@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from .policy import FEATURES, HISTORY, WIDTH, load
+from .policy import FEATURES, HEADS, HISTORY, WIDTH, load
 
 
 def encode(checkpoint):
@@ -38,10 +38,21 @@ def encode(checkpoint):
         size = HISTORY * FEATURES
         frames = torch.arange(size).view(1, HISTORY, FEATURES) * 2 / size - 1
         write(policy(frames).flatten()[[6, 9, 18, 30, 38]])
+        if policy.refinements:
+            net = next(iter(policy.refinements.values()))
+            blank = bytes(4 * (1 + sum(p.numel() for p in net.parameters())))
+            for head in range(len(HEADS)):
+                key = str(head)
+                if key not in policy.refinements:
+                    file.write(blank)
+                    continue
+                net = policy.refinements[key]
+                write(torch.tensor(net.strength))
+                write(*net.parameters())
         return file.getvalue()
 
 
-def export(path, preview=None):
+def export(path, preview=None, refined=None):
     path = Path(path)
     if path.name == "best.pt" and path.is_file():
         path = path.parent
@@ -55,6 +66,14 @@ def export(path, preview=None):
     winner = max(range(len(scores)), key=scores.__getitem__)
     folder = path / f"round-{row['round']}"
     bots = [encode(folder / f"{i}.pt") for i in range(len(scores))]
+    extra = b""
+    if refined is not None:
+        candidate = encode(refined)
+        base = bots[winner]
+        weights = len(base) - 4 * len(HEADS)
+        if len(candidate) <= len(base) or candidate[:weights] != base[:weights]:
+            raise ValueError("Expected a refinement of this roster's champion")
+        bots[winner], extra = candidate[: len(base)], candidate[len(base) :]
     roster = Path("web/public/bots.bin")
     if preview is not None:
         if not re.fullmatch("[a-z0-9-]+", preview):
@@ -62,7 +81,7 @@ def export(path, preview=None):
         roster = Path("web/rosters") / f"{preview}.bin"
         roster.parent.mkdir(exist_ok=True)
     pending = roster.with_suffix(".tmp")
-    pending.write_bytes(bytes([winner]) + b"".join(bots))
+    pending.write_bytes(bytes([winner]) + b"".join(bots) + extra)
     pending.replace(roster)
     print(f"Exported {len(bots)} bots from {folder} to {roster}. Champion {winner}.")
 
@@ -73,5 +92,6 @@ if __name__ == "__main__":
     )
     parser.add_argument("run", type=Path, help="Population run directory")
     parser.add_argument("--preview", help="Local roster name for ?bots=NAME")
+    parser.add_argument("--refined", type=Path)
     args = parser.parse_args()
-    export(args.run, args.preview)
+    export(args.run, args.preview, args.refined)

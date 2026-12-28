@@ -13,6 +13,7 @@ interface Simulation {
   cancel_draw():void
   policy_ptr():number
   policy_len():number
+  agent_len():number
   tick_rate():number
   snapshot():number
   snapshot_len():number
@@ -107,8 +108,10 @@ if(selecting){
   const response=await fetch('./'+file,{cache:'no-store'})
   const bots=new Uint8Array(await response.arrayBuffer())
   const size=sim.policy_len()
-  const count=(bots.length-1)/size
-  if(!response.ok||!Number.isInteger(count)||bots[0]>=count) throw Error('Invalid bot roster')
+  const count=16
+  const extra=bots.subarray(1+count*size)
+  if(!response.ok||bots.length<1+count*size||bots[0]>=count||
+    (extra.length!==0&&extra.length!==sim.agent_len()-size)) throw Error('Invalid bot roster')
   const choices=document.getElementById('choices')!
   const roster=Array.from({length:count},(_,i)=>{
     const item=document.createElement('button')
@@ -123,7 +126,10 @@ if(selecting){
     if(current===i) return
     current=i
     const offset=1+i*size
-    new Uint8Array(sim.memory.buffer,sim.policy_ptr(),size).set(bots.subarray(offset,offset+size))
+    const agent=new Uint8Array(sim.memory.buffer,sim.policy_ptr(),sim.agent_len())
+    agent.set(bots.subarray(offset,offset+size))
+    agent.fill(0,size)
+    if(i===bots[0]) agent.set(extra,size)
     roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
     const name=label+i
     document.getElementById('identity')!.textContent=name

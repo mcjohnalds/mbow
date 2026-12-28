@@ -90,6 +90,35 @@ class TrainingTest(unittest.TestCase):
         self.assertFalse(torch.equal(after[:, 2], before[:, 2]))
         self.assertTrue((after[:, 2, 3:] == -1e9).all())
 
+    def test_direct_loss_reduces_costly_choices_and_leaves_ties_alone(self):
+        from training.direct import objective
+
+        logits = torch.zeros(2, 3, requires_grad=True)
+        prior = logits.detach().softmax(-1)
+        cost = torch.tensor([[0.0, 1.0, 0.0], [0.0, 0.0, 0.0]])
+        objective(logits, prior, cost).backward()
+        self.assertGreater(logits.grad[0, 1], 0)
+        self.assertTrue((logits.grad[0, [0, 2]] < 0).all())
+        torch.testing.assert_close(logits.grad[1], torch.zeros(3))
+
+    def test_direct_training_updates_the_transformer_without_extra_networks(self):
+        from training.direct import dataset, fit
+
+        policy = Policy().eval()
+        base = copy.deepcopy(policy)
+        data = dataset(policy, base, base, 44, 16, [[3, 3, 0], [1, 5, 2, 3]])
+        frames, prior, cost = data
+        torch.testing.assert_close(prior, base(frames).softmax(-1))
+        self.assertFalse(cost[:, [1, 4]].any())
+        self.assertFalse(cost[:, 2, 3:].any())
+        self.assertTrue(cost.any())
+        fit(policy, data, 2, 0.0008)
+        self.assertFalse(policy.refinements)
+        self.assertFalse(
+            torch.equal(policy.encoder.linear1.weight, base.encoder.linear1.weight)
+        )
+        self.assertTrue(torch.isfinite(policy(frames)).all())
+
     def test_enemy_arrow_age(self):
         with Arena([11]) as arena:
             self.assertEqual(arena.step()[:, 0, 33].tolist(), [0, 0])
@@ -336,6 +365,14 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(roster.read_bytes(), expected)
             export(path, "test-2")
             self.assertEqual(Path("web/rosters/test-2.bin").read_bytes(), expected)
+            replacement = path / "round-1/0.pt"
+            export(path, "direct", champion=replacement)
+            weights = encode(replacement)
+            self.assertEqual(
+                Path("web/rosters/direct.bin").read_bytes(),
+                expected[: -len(weights)] + weights,
+            )
+            self.assertEqual(roster.read_bytes(), expected)
             (path / "round-1/0.pt").unlink()
             with self.assertRaises(FileNotFoundError):
                 export(path)

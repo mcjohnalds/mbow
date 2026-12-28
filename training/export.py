@@ -52,7 +52,7 @@ def encode(checkpoint):
         return file.getvalue()
 
 
-def export(path, preview=None, refined=None):
+def export(path, preview=None, refined=None, champion=None):
     path = Path(path)
     if path.name == "best.pt" and path.is_file():
         path = path.parent
@@ -67,6 +67,11 @@ def export(path, preview=None, refined=None):
     folder = path / f"round-{row['round']}"
     bots = [encode(folder / f"{i}.pt") for i in range(len(scores))]
     extra = b""
+    if champion is not None:
+        candidate = encode(champion)
+        if refined is not None or len(candidate) != len(bots[winner]):
+            raise ValueError("Expected a standalone champion")
+        bots[winner] = candidate
     if refined is not None:
         candidate = encode(refined)
         base = bots[winner]
@@ -92,6 +97,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("run", type=Path, help="Population run directory")
     parser.add_argument("--preview", help="Local roster name for ?bots=NAME")
-    parser.add_argument("--refined", type=Path)
+    replacement = parser.add_mutually_exclusive_group()
+    replacement.add_argument("--refined", type=Path)
+    replacement.add_argument("--champion", type=Path)
     args = parser.parse_args()
-    export(args.run, args.preview, args.refined)
+    export(args.run, args.preview, args.refined, args.champion)

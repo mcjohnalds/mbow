@@ -37,6 +37,22 @@ npm run train -- duel-01 --updates 750
 
 This replaces `web/public/bots.bin`. Add `--no-export` to keep the current roster.
 
+## Fine-tune the champion on Modal
+
+Start with a completed population run. This updates the original transformer and saves one standalone checkpoint per round. Omit `--rounds` for a two-update pilot.
+
+```
+npm run train:direct -- direct-01 --from-run runs/duel-01 --target 3 3 0 --target 1 5 3 --rounds 7
+npm run export-bot -- runs/duel-01 --champion runs/direct-01/round-7.pt --preview direct
+npm run evaluate:dodge -- web/rosters/direct.bin
+```
+
+The first round collects duels against the original roster. Later rounds split opponents evenly between the roster and the current policy. Each `--target` gives the number of decisions to hold an action, the number to simulate, and the action head indices to score. The example holds movement for three decisions and tests horizontal aim for one decision over a five-decision window.
+
+The loss penalizes probability on actions that leave the bot with a worse health margin than the best alternative. It also rewards matching the original champion's action probabilities, so the bot can preserve existing skills when choices tie. All heads train together. Only the updated transformer runs during play.
+
+Open `/?bots=direct` on the local dev server to play the preview. To recover a disconnected run, use `npm run train:direct -- direct-01 --recover fc-...`.
+
 ## Refine a champion locally
 
 Run this after a population run. It uses the local CPU and leaves the original checkpoints intact.
@@ -51,7 +67,7 @@ Each stage replays duels against the roster with varied opponent action probabil
 
 `--stage` takes the number of decisions to hold a choice, the number to simulate, the penalty strength, and one or more action head indices. The example refines movement (0) first, then bow timing (2) and horizontal aim (3). Use `--preview NAME` on export to leave the default roster untouched.
 
-`evaluate:dodge` compares the default WebAssembly champion with and without refinement. The shooter leads toward the last dodge, alternates sides, or aims at center. Each mode runs 48 duels with a 45-second limit. Scores report the bot's wins, losses, and draws. Switches count consecutive lateral dodges that changed direction. This evaluation runs separately from the test suite.
+`evaluate:dodge` tests the default WebAssembly champion or a standalone roster file you supply. When the default champion includes auxiliary networks, it also tests the champion with those networks disabled. The shooter leads toward the last dodge, alternates sides, aims at center, or always leads to the left or right. Each mode runs 48 duels with a 45-second limit. Scores report the bot's wins, losses, and draws. Switches count consecutive lateral dodges that changed direction. This evaluation runs separately from the test suite.
 
 ## Publish
 

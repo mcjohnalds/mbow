@@ -12,15 +12,20 @@ from .train import SIZE, Population, sample
 
 
 @torch.no_grad()
-def collect(policy, rivals, seed, horizon, hold, count=512, steps=44):
+def replay(policy, rivals, seed, count, steps):
+    device = policy.bias.device
     torch.manual_seed(seed)
     seeds = np.random.default_rng(seed).integers(1, 2**32, count, dtype=np.uint32)
     side = seed % 2
-    temperature = 1 + torch.rand(count, 1, 1).square() * 1.5
-    bias = torch.randn(count, *policy.bias.shape) * torch.rand(count, len(HEADS), 1) * 4
+    temperature = 1 + torch.rand(count, 1, 1, device=device).square() * 1.5
+    bias = (
+        torch.randn(count, *policy.bias.shape, device=device)
+        * torch.rand(count, len(HEADS), 1, device=device)
+        * 4
+    )
     frames, actions = [], []
     with Arena(seeds) as arena, sdpa_kernel(SDPBackend.MATH):
-        hist = arena.step()[:, :, None].expand(-1, -1, policy.history, -1)
+        hist = arena.step().to(device)[:, :, None].expand(-1, -1, policy.history, -1)
         for _ in range(steps):
             frames.append(hist[side, :, -1])
             logits = policy(hist[side])
@@ -28,10 +33,16 @@ def collect(policy, rivals, seed, horizon, hold, count=512, steps=44):
             own = sample(logits)
             pair = torch.stack([other, own] if side else [own, other]).byte()
             actions.append(pair)
-            hist = torch.cat((hist[:, :, 1:], arena.step(pair)[:, :, None]), 2)
+            hist = torch.cat(
+                (hist[:, :, 1:], arena.step(pair).to(device)[:, :, None]), 2
+            )
     tape = torch.stack(actions).permute(2, 0, 1, 3)
+    return seeds, tape.cpu(), side, torch.stack(frames, 1)
+
+
+def collect(policy, rivals, seed, horizon, hold, count=512, steps=44):
+    seeds, tape, side, obs = replay(policy, rivals, seed, count, steps)
     scores = alternatives(seeds, tape, side, horizon, hold)
-    obs = torch.stack(frames, 1)
     live = (obs[:, :, 6] > 0) & (obs[:, :, 17] > 0)
     live[:, steps - horizon + 1 :] = False
     return obs[live], scores[live]

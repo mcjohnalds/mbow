@@ -223,14 +223,14 @@ class TrainingTest(unittest.TestCase):
             play = make_rollout(bot, opponent, group)
             return lambda *args, **kwargs: play(*args, steps=8, **kwargs)
 
-        def local(updates, seed, previous):
+        def local(updates, seed, previous, experiment):
             with TemporaryDirectory() as tmp:
                 path = Path(tmp) / "run"
                 source = None
                 if previous:
                     source = Path(tmp) / "source"
                     remote.write(source, previous)
-                train(path, updates, seed, source)
+                train(path, updates, seed, source, deadline=0 if experiment else None)
                 return remote.files(path)
 
         with (
@@ -266,6 +266,12 @@ class TrainingTest(unittest.TestCase):
                 encode(path / "round-1" / f"{i}.pt") for i in range(16)
             )
             self.assertFalse(roster.exists())
+            remote.main(["screen", "--experiment", "--from-run", "runs/more"])
+            learn.spawn.assert_called_with(200, 44, unittest.mock.ANY, True)
+            row = json.loads(Path("runs/screen/metrics.jsonl").read_text())
+            self.assertEqual(row["updates"], 3)
+            self.assertTrue(row["experiment"])
+            self.assertFalse(roster.exists())
             export(path)
             self.assertEqual(roster.read_bytes(), expected)
             export(path, "test-2")
@@ -297,9 +303,9 @@ class TrainingTest(unittest.TestCase):
                 remote.main(["copy", "--recover", "fc-test", "--no-export"])
                 recover.assert_called_once_with("fc-test")
                 self.assertEqual(Path("runs/copy/best.pt").read_bytes(), b"bot")
-            learn.spawn.assert_called_once_with(2, 44, None)
+            learn.spawn.assert_called_once_with(2, 44, None, False)
             export.assert_not_called()
             result["metrics.jsonl"] = b'{"scores":[1],"updates":200}'
             remote.main(["full", "--updates", "200"])
-            learn.spawn.assert_called_with(200, 44, None)
+            learn.spawn.assert_called_with(200, 44, None, False)
             export.assert_called_once_with(Path("runs/full"))

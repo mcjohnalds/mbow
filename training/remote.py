@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 import modal
 import torch
@@ -12,6 +13,8 @@ from .policy import HISTORY
 from .train import SIZE, train
 
 PILOT_UPDATES = 2
+EXPERIMENT_UPDATES = 200
+EXPERIMENT_SECONDS = 200
 
 app = modal.App("mbow")
 image = (
@@ -43,7 +46,8 @@ def write(folder, blobs):
 
 
 @app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=7200)
-def learn(updates, seed, previous):
+def learn(updates, seed, previous, experiment=False):
+    deadline = monotonic() + EXPERIMENT_SECONDS if experiment else None
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
     torch.backends.mha.set_fastpath_enabled(False)
@@ -53,7 +57,7 @@ def learn(updates, seed, previous):
             source = Path(temp) / "previous"
             write(source, previous)
         out = Path(temp) / "run"
-        train(out, updates, seed, source, "cuda")
+        train(out, updates, seed, source, "cuda", deadline=deadline)
         return files(out)
 
 
@@ -65,7 +69,14 @@ def main(argv=None):
     parser.add_argument(
         "--no-export", action="store_true", help="Keep the current game roster"
     )
-    parser.add_argument(
+    budget = parser.add_mutually_exclusive_group()
+    budget.add_argument(
+        "--experiment",
+        action="store_true",
+        help=f"Screen a change for up to {EXPERIMENT_UPDATES} updates "
+        f"or {EXPERIMENT_SECONDS}s without exporting",
+    )
+    budget.add_argument(
         "--updates",
         type=int,
         default=PILOT_UPDATES,
@@ -73,6 +84,8 @@ def main(argv=None):
     )
     parser.add_argument("--seed", type=int, default=44)
     args = parser.parse_args(argv)
+    if args.experiment:
+        args.updates = EXPERIMENT_UPDATES
     out = Path("runs") / args.name
     if (
         not args.name
@@ -101,7 +114,7 @@ def main(argv=None):
                 parser.error("Training already stopped at maximum memory")
             previous = files(args.from_run)
         with modal.enable_output(), app.run(detach=True):
-            call = learn.spawn(args.updates, args.seed, previous)
+            call = learn.spawn(args.updates, args.seed, previous, args.experiment)
             print(f"Training call {call.object_id}", flush=True)
             result = call.get()
     row = json.loads(result["metrics.jsonl"])
@@ -110,7 +123,11 @@ def main(argv=None):
     write(out, result)
     winner = max(range(len(row["scores"])), key=row["scores"].__getitem__)
     (out / "best.pt").write_bytes(result[f"round-1/{winner}.pt"])
-    if not args.no_export and row["updates"] > PILOT_UPDATES:
+    if (
+        not args.no_export
+        and not row.get("experiment")
+        and row["updates"] > PILOT_UPDATES
+    ):
         export(out)
 
 

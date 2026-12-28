@@ -10,14 +10,24 @@ npm run train pilot-01
 
 Use the default two-update pilot for debugging. It runs training and the tournament, saves checkpoints under `runs/pilot-01/`, and leaves the game roster unchanged. Choose a new run name each time.
 
-Once the pilot works, request a larger run explicitly.
+For a low-cost experiment, run the first 200 updates of the same training process.
+
+```
+npm run train -- experiment-01 --experiment
+```
+
+This keeps the game roster unchanged. The 200-update baseline cost $0.064 on an A10G. If training reaches 200 seconds, the trainer finishes the current update, evaluates the bots, and saves the run. Startup and final evaluation also cost money, so the timer cannot guarantee a fixed bill. Check the actual update count in `metrics.jsonl` before comparing runs.
+
+Compare champions against the same outside opponents using the command below. Reuse the baseline for later experiments. This tests early learning with four observations. Changes that depend on longer memory need a later training stage.
+
+For a full run, request the larger budget explicitly.
 
 ```
 npm run train -- duel-01 --updates 750
 npm run dev
 ```
 
-Modal trains 16 bots from scratch on a GPU. It needs no previous bots or recorded duels. Runs above two updates replace `web/public/bots.bin` unless you pass `--no-export`.
+Modal trains 16 bots from scratch on a GPU. It needs no previous bots or recorded duels. Explicit `--updates` runs above two updates replace `web/public/bots.bin` unless you pass `--no-export`.
 
 Terminator plays as one bot for the entire duel. The published game uses Bot 0. Open `/?bots` to choose any opponent with the number buttons or arrow keys.
 

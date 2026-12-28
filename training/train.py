@@ -1,6 +1,7 @@
 import copy
 import json
 from functools import partial
+from time import monotonic
 
 import numpy as np
 import torch
@@ -243,7 +244,7 @@ def restore(bots, trainers, saved):
         optimizer.load_state_dict(state)
 
 
-def train(out, updates, seed, previous=None, device="cpu"):
+def train(out, updates, seed, previous=None, device="cpu", deadline=None):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     start = retained = 0
@@ -311,6 +312,9 @@ def train(out, updates, seed, previous=None, device="cpu"):
                 optimize(objective, optimizer, rows[mask])
             step += 1
             retained += 1
+            if deadline is not None and step < updates and monotonic() >= deadline:
+                print(f"Experiment time limit at update {step}/{updates}", flush=True)
+                limit = updates = step
             if step == start + 1 or step % 10 == 0 or step == updates:
                 print(f"Update {step}/{updates}, {length} frames", flush=True)
             if (step - stage["start"]) % CHECK_EVERY and step < limit:
@@ -362,6 +366,7 @@ def train(out, updates, seed, previous=None, device="cpu"):
         "start": start,
         "history": length,
         "updates": step,
+        "experiment": deadline is not None,
         "retained": retained,
         "stages": stages,
     }

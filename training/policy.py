@@ -3,7 +3,7 @@ from torch import nn
 from torch.distributions import Categorical
 
 WIDTH = 128
-FEATURES = 33
+FEATURES = 34
 HISTORY = 34
 HEADS = (9, 3, 3, 9, 9)
 

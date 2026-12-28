@@ -2,7 +2,7 @@ use super::*;
 use std::f32::consts::FRAC_PI_2;
 
 pub(super) type Decision = [u8; 5];
-pub(super) const FEATURES: usize = 33;
+pub(super) const FEATURES: usize = 34;
 pub(super) type Observation = [f32; FEATURES];
 
 pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
@@ -82,6 +82,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
         }
     }
     obs[32] = game.ticks as f32 / (120 * HZ) as f32;
+    obs[33] = arrow.map_or(0., |a| a.age.min(8) as f32 / 8.);
     obs
 }
 

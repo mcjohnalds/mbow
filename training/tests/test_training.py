@@ -48,6 +48,16 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(obs[:, :, 6].tolist(), [[1, 0, 1, 0], [0, 1, 0, 1]])
             torch.testing.assert_close(arena.step(actions), obs)
 
+    def test_enemy_arrow_age(self):
+        with Arena([11]) as arena:
+            self.assertEqual(arena.step()[:, 0, 33].tolist(), [0, 0])
+            actions = torch.tensor([4, 0, 0, 3, 4], dtype=torch.uint8).repeat(2, 1, 1)
+            for _ in range(7):
+                arena.step(actions)
+            actions[0, 0, 2] = 2
+            for age in (3 / 8, 6 / 8, 1, 0):
+                self.assertEqual(arena.step(actions)[:, 0, 33].tolist(), [0, age])
+
     def test_elapsed_time_for_both_players(self):
         with Arena([11]) as arena:
             self.assertEqual(arena.step()[:, 0, 32].tolist(), [0, 0])

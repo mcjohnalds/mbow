@@ -161,6 +161,48 @@ fn jump_land_and_stop_at_boundary() {
 }
 
 #[test]
+fn can_move_away_from_wall_immediately_while_drawing() {
+    let mut g = Duel::default();
+    run(
+        &mut g,
+        Action {
+            forward: -1.,
+            jump: true,
+            ..IDLE
+        },
+        2 * HZ,
+    );
+    assert_eq!(g.players[0].pos.2, DEPTH - RADIUS);
+    run(
+        &mut g,
+        Action {
+            forward: 1.,
+            draw: true,
+            ..IDLE
+        },
+        1,
+    );
+    assert!(g.players[0].pos.2 < DEPTH - RADIUS);
+}
+
+#[test]
+fn side_wall_preserves_motion_along_it() {
+    let mut g = Duel::default();
+    g.players[0].pos = Vec3(-WIDTH + RADIUS, 0., 0.);
+    run(
+        &mut g,
+        Action {
+            right: -1.,
+            forward: 1.,
+            ..IDLE
+        },
+        1,
+    );
+    assert_eq!(g.players[0].velocity.0, 0.);
+    assert!(g.players[0].velocity.2 < 0.);
+}
+
+#[test]
 fn both_slots_can_shoot() {
     let mut g = Duel::default();
     for _ in 0..HZ {

@@ -194,12 +194,18 @@ impl Archer {
         let p = &mut self.pos;
         let start = *p;
         p.0 = (p.0 + v.0).clamp(-WIDTH + RADIUS, WIDTH - RADIUS);
+        if p.0.abs() == WIDTH - RADIUS {
+            v.0 = 0.;
+        }
         if other.touches(*p) && !other.touches(start) {
             p.0 = start.0;
             v.0 = 0.;
         }
         let prev = *p;
         p.2 = (p.2 + v.2).clamp(-DEPTH + RADIUS, DEPTH - RADIUS);
+        if p.2.abs() == DEPTH - RADIUS {
+            v.2 = 0.;
+        }
         if other.touches(*p) && !other.touches(prev) {
             p.2 = prev.2;
             v.2 = 0.;

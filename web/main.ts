@@ -10,6 +10,7 @@ interface Simulation {
   memory: WebAssembly.Memory
   step(forward:number,right:number,yaw:number,pitch:number,keys:number):void
   reset(seed:number):void
+  configure_bot(arrowVision:number,aim:number,bow:number,cooldownTicks:number,aimCenter:number):void
   cancel_draw():void
   policy_ptr():number
   policy_len():number
@@ -101,9 +102,9 @@ function labelBot(){
 }
 const rosterName=new URLSearchParams(location.search).get('bots')
 const selecting=rosterName!==null
-const agent=new Uint8Array(sim.memory.buffer,sim.policy_ptr(),sim.agent_len())
-const size=sim.policy_len()
 if(selecting){
+  const agent=new Uint8Array(sim.memory.buffer,sim.policy_ptr(),sim.agent_len())
+  const size=sim.policy_len()
   const preview=import.meta.env.DEV&&/^[a-z0-9-]+$/.test(rosterName)
   const label=preview?rosterName+' Bot ':'Bot '
   const file=preview?'rosters/'+rosterName+'.bin':'bots.bin'
@@ -153,24 +154,21 @@ if(selecting){
   })
 }else{
   const difficulty=document.getElementById('difficulty')!
-  const response=await fetch(new URL('./levels.bin',import.meta.url))
-  const levels=new Uint8Array(await response.arrayBuffer())
-  if(!response.ok||levels.length!==2*size) throw Error('Invalid difficulty policies')
-  const policies={
-    easy:levels.subarray(0,size),
-    medium:levels.subarray(size),
-    hard:agent.slice()
+  const settings={
+    easy:{arrowVision:0,aim:2,bow:.45,cooldown:2,aimCenter:.65},
+    medium:{arrowVision:.5,aim:.55,bow:.06,cooldown:.1,aimCenter:.25},
+    hard:{arrowVision:1,aim:1,bow:1,cooldown:0,aimCenter:0}
   }
-  function choose(level:keyof typeof policies){
-    agent.fill(0)
-    agent.set(policies[level])
+  function choose(level:keyof typeof settings){
+    const {arrowVision,aim,bow,cooldown,aimCenter}=settings[level]
+    sim.configure_bot(arrowVision,aim,bow,Math.round(cooldown*sim.tick_rate()),aimCenter)
     paused.hidden=true
     reset()
     labelBot()
   }
   difficulty.querySelectorAll('input').forEach(input=>{
     input.checked=input.defaultChecked
-    input.onchange=()=>choose(input.value as keyof typeof policies)
+    input.onchange=()=>choose(input.value as keyof typeof settings)
   })
   difficulty.hidden=false
   choose('easy')

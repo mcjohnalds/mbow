@@ -6,7 +6,17 @@ pub(super) type Decision = [u8; 5];
 pub(super) const FEATURES: usize = 34;
 pub(super) type Observation = [f32; FEATURES];
 
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
+    observe_with_arrows(game, side, local, |_| true)
+}
+
+pub(super) fn observe_with_arrows(
+    game: &Duel,
+    side: usize,
+    local: bool,
+    visible: impl Fn(&Arrow) -> bool,
+) -> Observation {
     let mut obs = [0.; FEATURES];
     let me = game.players[side];
     let enemy = game.players[1 - side];
@@ -42,7 +52,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
     let arrow = game
         .arrows
         .iter()
-        .filter(|a| a.state == 1 && a.owner != side && a.in_arena())
+        .filter(|a| a.state == 1 && a.owner != side && a.in_arena() && visible(a))
         .min_by_key(|a| a.age);
     if local {
         let wall = |dx: f32, dz: f32| {

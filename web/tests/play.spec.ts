@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test'
 
 declare global {
   interface Window {
-    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void, policy_ptr():number, policy_len():number }
+    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void, policy_ptr():number, policy_len():number, configure_bot(arrowVision:number,aim:number,bow:number,cooldownTicks:number,aimCenter:number):void }
+    botSettings: number[]
   }
 }
 
@@ -21,6 +22,12 @@ test.beforeEach(async ({ page }) => {
       const {module,instance}=await instantiate(...args)
       const exports={...instance.exports}
       window.duel=exports as unknown as typeof window.duel
+      const {configure_bot}=window.duel
+      window.botSettings=[1,1,1,0,0]
+      window.duel.configure_bot=(arrowVision,aim,bow,cooldownTicks,aimCenter)=>{
+        window.botSettings=[arrowVision,aim,bow,cooldownTicks,aimCenter]
+        configure_bot(arrowVision,aim,bow,cooldownTicks,aimCenter)
+      }
       return {module,instance:{exports}}
     }
   })
@@ -121,7 +128,7 @@ test('a loss keeps focus and health visible until the next duel starts automatic
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible()
 })
 
-test('difficulty loads distinct policies and changing it starts a fresh duel', async ({page})=>{
+test('difficulty adjusts the same champion and starts a fresh duel', async ({page})=>{
   await page.goto('/')
   const easy=page.getByRole('radio',{name:'Easy'})
   const medium=page.getByRole('radio',{name:'Medium'})
@@ -133,10 +140,13 @@ test('difficulty loads distinct policies and changing it starts a fresh duel', a
   })
   await expect(easy).toBeChecked()
   await expect(page.locator('#play')).toBeEnabled()
-  const first=await policy()
+  const champion=await policy()
+  const easySettings=await page.evaluate(()=>window.botSettings)
   await medium.check()
-  const second=await policy()
-  expect(second).not.toEqual(first)
+  expect(await policy()).toEqual(champion)
+  const mediumSettings=await page.evaluate(()=>window.botSettings)
+  expect(easySettings).toEqual([0,2,.45,40,.65])
+  expect(mediumSettings).toEqual([.5,.55,.06,2,.25])
   await page.keyboard.press('Enter')
   await expect(page.locator('#menu')).toBeHidden()
   await page.keyboard.press('Escape')
@@ -144,11 +154,10 @@ test('difficulty loads distinct policies and changing it starts a fresh duel', a
   await expect(page.locator('#play')).toHaveText('Resume')
   await hard.check()
   await expect(page.locator('#play')).toHaveText('Play')
-  const champion=await policy()
-  expect(champion).not.toEqual(first)
-  expect(champion).not.toEqual(second)
+  expect(await policy()).toEqual(champion)
+  expect(await page.evaluate(()=>window.botSettings)).toEqual([1,1,1,0,0])
   await easy.check()
-  expect(await policy()).toEqual(first)
+  expect(await page.evaluate(()=>window.botSettings)).toEqual(easySettings)
   await hard.check()
   await page.reload()
   await expect(easy).toBeChecked()
@@ -156,6 +165,7 @@ test('difficulty loads distinct policies and changing it starts a fresh duel', a
   await expect(page.locator('#play')).toBeEnabled()
   await expect(page.getByRole('radiogroup')).toHaveCount(0)
   expect(await policy()).toEqual(champion)
+  expect(await page.evaluate(()=>window.botSettings)).toEqual([1,1,1,0,0])
 })
 
 test('only ?bots enables the full roster', async ({page})=>{

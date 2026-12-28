@@ -9,10 +9,8 @@ import torch
 from .policy import FEATURES, HEADS, HISTORY, WIDTH, load
 
 
-def encode(checkpoint, *, standalone=False):
+def encode(checkpoint):
     policy = load(checkpoint)
-    if standalone and policy.refinements:
-        raise ValueError("Choose a standalone policy")
     if policy.embed.out_features != WIDTH:
         raise ValueError(f"The browser requires width {WIDTH}")
     encoder = policy.encoder
@@ -95,7 +93,7 @@ def export(path, preview=None, refined=None, champion=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Replace Hard and the full roster, or use --preview for a local copy."
+        description="Replace the champion for all difficulties and the full roster, or use --preview for a local copy."
     )
     parser.add_argument("run", type=Path, help="Population run directory")
     parser.add_argument("--preview", help="Local roster name for ?bots=NAME")

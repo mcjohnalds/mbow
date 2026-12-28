@@ -396,7 +396,6 @@ class TrainingTest(unittest.TestCase):
     def test_train_resume_and_export(self):
         from training import remote
         from training.export import encode, export
-        from training.levels import export_levels
 
         def short_rollout(bot, opponent, group):
             play = make_rollout(bot, opponent, group)
@@ -463,12 +462,6 @@ class TrainingTest(unittest.TestCase):
             self.assertTrue(row["experiment"])
             self.assertFalse(roster.exists())
             export(path)
-            self.assertEqual(roster.read_bytes(), expected)
-            easy, medium = (path / "round-1" / f"{i}.pt" for i in (3, 7))
-            export_levels(easy, medium)
-            self.assertEqual(
-                Path("web/levels.bin").read_bytes(), encode(easy) + encode(medium)
-            )
             self.assertEqual(roster.read_bytes(), expected)
             export(path, "test-2")
             self.assertEqual(Path("web/rosters/test-2.bin").read_bytes(), expected)

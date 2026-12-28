@@ -2,6 +2,14 @@ import { test, expect } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(()=>{
+    let locked:Element|null=null
+    function setPointerLock(element:Element|null){
+      locked=element
+      document.dispatchEvent(new Event('pointerlockchange'))
+    }
+    Element.prototype.requestPointerLock=async function(){setPointerLock(this)}
+    document.exitPointerLock=()=>setPointerLock(null)
+    Object.defineProperty(document,'pointerLockElement',{get:()=>locked})
     Object.defineProperty(crypto,'getRandomValues',{value:(array:Uint32Array)=>array.fill(1)})
   })
 })

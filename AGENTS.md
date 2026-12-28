@@ -1,3 +1,7 @@
+## Browser tests
+
+Never request real pointer lock during testing, even in headless browsers. Run `npx playwright test -c web` and put gameplay checks in `web/tests/play.spec.ts`, which simulates pointer lock. For ad hoc checks, use the same mock before clicking Play, pressing Enter, or resuming a duel.
+
 ## Training
 
 Never add game-specific logic to the training process, unless the user approves it or it is a temporary measure to experiment. We prefer game-agnostic methods.

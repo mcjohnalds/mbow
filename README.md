@@ -6,7 +6,7 @@ AI for Minecraft bow duels.
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 
-Select Easy, Medium, or Hard in the menu. The game starts on Easy. Changing difficulty while paused starts a fresh duel.
+Choose WALL-E (easy, yellow), RoboCop (medium, blue), or Terminator (hard, red). The game starts on WALL-E. Changing difficulty while paused starts a fresh duel.
 
 ## Run game locally
 

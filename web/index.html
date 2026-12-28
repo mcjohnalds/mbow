@@ -10,8 +10,8 @@
   <canvas id="game"></canvas>
   <div id="aim"></div>
   <div id="name" hidden>
-    <span id="identity">Terminator</span>
-    <div id="enemy-health" role="meter" aria-label="Terminator health" aria-valuemin="0" aria-valuemax="20"><span></span></div>
+    <span id="identity"></span>
+    <div id="enemy-health" role="meter" aria-label="Opponent health" aria-valuemin="0" aria-valuemax="20"><span></span></div>
   </div>
   <div id="damage"></div>
   <div id="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="20" hidden></div>
@@ -23,10 +23,10 @@
       <div id="roster" hidden>
         <div id="choices"></div>
       </div>
-      <div id="difficulty" role="radiogroup" aria-label="Difficulty" hidden>
-        <label><input type="radio" name="difficulty" value="easy" checked>Easy</label>
-        <label><input type="radio" name="difficulty" value="medium">Medium</label>
-        <label><input type="radio" name="difficulty" value="hard">Hard</label>
+      <div id="difficulty" role="radiogroup" aria-label="Opponent" hidden>
+        <label><input type="radio" name="difficulty" value="easy" checked>WALL-E</label>
+        <label><input type="radio" name="difficulty" value="medium">RoboCop</label>
+        <label><input type="radio" name="difficulty" value="hard">Terminator</label>
       </div>
       <button disabled id="play">Loading...</button>
       <button disabled id="options">Controls</button>

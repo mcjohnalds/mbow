@@ -11,7 +11,13 @@ const skin:Record<string,number> = {
   g:0x9a9896,l:0xe4dac5,
 }
 
-function part(front:string[],depth:number,side:string[],back:string[],top:string,bottom:string) {
+const jackets={
+  yellow:{...skin,r:0xe8a51b,R:0xfbd038,d:0xb87510,D:0x865013},
+  blue:{...skin,r:0x2263c5,R:0x4095f4,d:0x184494,D:0x172e64},
+  red:skin,
+}
+
+function part(front:string[],depth:number,side:string[],back:string[],top:string,bottom:string,palette=skin) {
   const grid=new Grid()
   const width=front[0].length
   const random=generator(width*depth+front.length)
@@ -24,7 +30,7 @@ function part(front:string[],depth:number,side:string[],back:string[],top:string
       else if(y===front.length-1) key=bottom
       else continue
     }
-    const color=skin[key]
+    const color=palette[key]
     const tone=(Math.floor(random()*4)-2)*0x030303
     grid.set(x,-y-1,z,color+tone)
   }
@@ -35,7 +41,8 @@ function part(front:string[],depth:number,side:string[],back:string[],top:string
   return pivot
 }
 
-export function archer() {
+export function archer(color:keyof typeof jackets) {
+  const jacket=jackets[color]
   const model=new T.Group()
   const head=part([
     'hHHbHHhH',
@@ -62,17 +69,17 @@ export function archer() {
     'dRRRRRRd','rrRRRRrr','drrrrrrd','rddddddr',
     'RrdDddrR','RRrrrrRR','rRRRRRRr','rRRRRRRr',
     'rRRRRRRr','rRRRRRRr','rrrrrrrr','dddddddd',
-  ],'r','d')
+  ],'r','d',jacket)
   chest.position.y=24
   model.add(head,chest)
   const arms:T.Group[]=[],legs:T.Group[]=[]
   for(const side of [-1,1]){
     const pants=['nnnn','pPpp','pppp','ppPp','pppp','pPpp','pppp','ppnp','nnnn','rrrd','rllr','llll']
-    const leg=part(pants,4,pants,pants,'n','g')
+    const leg=part(pants,4,pants,pants,'n','g',jacket)
     leg.position.set(side*2,12,0)
     legs.push(leg)
     const sleeve=['rRRr','RRRR','RRRr','rrrr','llll','rrrr','rRrr','rrrr','dddd','tsss','sSSs','tsss']
-    const arm=part(sleeve,4,sleeve,sleeve,'R','t')
+    const arm=part(sleeve,4,sleeve,sleeve,'R','t',jacket)
     arm.position.set(side*6,24,0)
     arms.push(arm)
     model.add(leg,arm)

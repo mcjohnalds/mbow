@@ -69,8 +69,8 @@ const camera=new T.PerspectiveCamera(70,1,.035,220)
 const scene=new T.Scene()
 const driftClouds=arena(scene)
 const bow=createBow()
-const {model:bot,pose,fall,smoke}=archer()
-scene.add(bot,smoke)
+const archers:ReturnType<typeof archer>[]=[]
+let active:ReturnType<typeof archer>
 const arrow=arrowModel()
 const landingAge=new Float32Array((state.length-16)/8)
 const arrows=Array.from({length:landingAge.length},()=>{
@@ -97,6 +97,10 @@ let deathTicks=0
 let level=0
 let restart=0
 let opponent=''
+function setName(name:string){
+  document.getElementById('identity')!.textContent=name
+  enemyHealth.setAttribute('aria-label',name+' health')
+}
 function labelBot(){
   button.textContent=(paused.hidden?'Play':'Resume')+opponent
 }
@@ -133,9 +137,8 @@ if(selecting){
     if(i===bots[0]) agent.set(extra,size)
     roster.forEach((item,j)=>item.setAttribute('aria-pressed',String(j===i)))
     const name=label+i
-    document.getElementById('identity')!.textContent=name
+    setName(name)
     document.title='mbow · '+name
-    enemyHealth.setAttribute('aria-label',name+' health')
     opponent=' against '+name
     paused.hidden=true
     labelBot()
@@ -155,20 +158,27 @@ if(selecting){
 }else{
   const difficulty=document.getElementById('difficulty')!
   const levels={easy:1,medium:2,hard:0}
-  function choose(name:keyof typeof levels){
-    level=levels[name]
+  function choose(input:HTMLInputElement){
+    level=levels[input.value as keyof typeof levels]
+    setName(input.labels![0].textContent!.trim())
     paused.hidden=true
     reset()
     labelBot()
   }
   difficulty.querySelectorAll('input').forEach(input=>{
     input.checked=input.defaultChecked
-    input.onchange=()=>choose(input.value as keyof typeof levels)
+    input.onchange=()=>choose(input)
   })
   difficulty.hidden=false
-  choose('easy')
+  choose(difficulty.querySelector<HTMLInputElement>('input:checked')!)
 }
 function reset(){
+  const next=archers[level]??=archer((['red','yellow','blue'] as const)[level])
+  if(active!==next){
+    if(active) scene.remove(active.model,active.smoke)
+    active=next
+    scene.add(active.model,active.smoke)
+  }
   clearTimeout(restart)
   landingAge.fill(0)
   damage.getAnimations().forEach(a=>a.cancel())
@@ -292,6 +302,7 @@ const forward=new T.Vector3(0,0,1)
 const roll=new T.Quaternion()
 const axis=new T.Vector3()
 function frame(now:number){
+  const {model:bot,pose,fall}=active
   driftClouds(now/1000)
   const delta=Math.max(0,Math.min((now-clock)/1000,.15))
   clock=now

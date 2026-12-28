@@ -77,7 +77,7 @@ test('move, pause, and resume a duel', async ({ page }) => {
   })
   await page.getByRole('button',{name:'Play'}).click()
   await expect(page.locator('#menu')).toBeHidden()
-  await expect(tag).toHaveText('Terminator')
+  await expect(tag).toHaveText('WALL-E')
   await page.clock.runFor(16)
   await expect(tag.getByRole('meter')).toHaveAttribute('aria-valuenow','20')
   const start=await position()
@@ -129,9 +129,9 @@ test('a loss keeps focus and health visible until the next duel starts automatic
 
 test('difficulty adjusts the same champion and starts a fresh duel', async ({page})=>{
   await page.goto('/')
-  const easy=page.getByRole('radio',{name:'Easy'})
-  const medium=page.getByRole('radio',{name:'Medium'})
-  const hard=page.getByRole('radio',{name:'Hard'})
+  const easy=page.getByRole('radio',{name:'WALL-E'})
+  const medium=page.getByRole('radio',{name:'RoboCop'})
+  const hard=page.getByRole('radio',{name:'Terminator'})
   const policy=()=>page.evaluate(async ()=>{
     const {memory,policy_ptr,policy_len}=window.duel
     const bytes=new Uint8Array(memory.buffer,policy_ptr(),policy_len())
@@ -145,12 +145,15 @@ test('difficulty adjusts the same champion and starts a fresh duel', async ({pag
   await medium.check()
   expect(await policy()).toEqual(champion)
   expect(await level()).toBe(2)
+  await expect(page.locator('#identity')).toHaveText('RoboCop')
+  await expect(page.locator('#enemy-health')).toHaveAttribute('aria-label','RoboCop health')
   await page.keyboard.press('Enter')
   await expect(page.locator('#menu')).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(medium).toBeChecked()
   await expect(page.locator('#play')).toHaveText('Resume')
   await hard.check()
+  await expect(page.locator('#identity')).toHaveText('Terminator')
   await expect(page.locator('#play')).toHaveText('Play')
   expect(await policy()).toEqual(champion)
   expect(await level()).toBe(0)

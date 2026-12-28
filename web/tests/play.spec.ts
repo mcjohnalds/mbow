@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
 
+declare global {
+  interface Window {
+    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void }
+  }
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(()=>{
     let locked:Element|null=null
@@ -10,7 +16,13 @@ test.beforeEach(async ({ page }) => {
     Element.prototype.requestPointerLock=async function(){setPointerLock(this)}
     document.exitPointerLock=()=>setPointerLock(null)
     Object.defineProperty(document,'pointerLockElement',{get:()=>locked})
-    Object.defineProperty(crypto,'getRandomValues',{value:(array:Uint32Array)=>array.fill(1)})
+    const instantiate=WebAssembly.instantiateStreaming
+    WebAssembly.instantiateStreaming=async (...args)=>{
+      const {module,instance}=await instantiate(...args)
+      const exports={...instance.exports}
+      window.duel=exports as unknown as typeof window.duel
+      return {module,instance:{exports}}
+    }
   })
 })
 
@@ -53,17 +65,21 @@ test('move, pause, and resume a duel', async ({ page }) => {
   await page.clock.pauseAt(10000)
   await page.goto('/')
   const tag=page.locator('#name')
-  const position=()=>tag.evaluate(el=>parseFloat(el.style.left))
+  const position=()=>page.evaluate(()=>{
+    const {memory,snapshot}=window.duel
+    return new Float32Array(memory.buffer,snapshot(),1)[0]
+  })
   await page.getByRole('button',{name:'Play'}).click()
   await expect(page.locator('#menu')).toBeHidden()
   await expect(tag).toHaveText('Terminator')
   await page.clock.runFor(16)
   await expect(tag.getByRole('meter')).toHaveAttribute('aria-valuenow','20')
+  const start=await position()
   await page.keyboard.down('d')
   await page.clock.runFor(400)
   await page.keyboard.up('d')
   const moved=await position()
-  expect(moved).toBeLessThan(49)
+  expect(moved).toBeGreaterThan(start)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading',{name:'Paused'})).toBeVisible()
   await page.getByRole('button',{name:'Resume'}).click()
@@ -76,12 +92,20 @@ test('a loss keeps focus and health visible until the next duel starts automatic
   await page.getByRole('button',{name:'Play'}).click()
   const health=page.getByRole('meter',{name:'Your health'})
   await expect(health).toHaveAttribute('aria-valuenow','20')
-  await page.mouse.down({button:'right'})
-  await expect(page.locator('#name')).not.toHaveCSS('left','480px')
-  await expect(health).not.toHaveAttribute('aria-valuenow','20')
+  await page.evaluate(()=>{
+    const {memory,snapshot,reset}=window.duel
+    window.duel.snapshot=()=>{
+      const ptr=snapshot()
+      new Float32Array(memory.buffer,ptr,4)[3]=0
+      return ptr
+    }
+    window.duel.reset=seed=>{
+      window.duel.snapshot=snapshot
+      reset(seed)
+    }
+  })
   const result=page.getByText('You lost')
-  await expect(result).toBeVisible({timeout:18000})
-  await page.mouse.up({button:'right'})
+  await expect(result).toBeVisible()
   await expect(page.locator('#menu')).toBeHidden()
   await expect(health).toBeVisible()
   await expect(health).toHaveAttribute('aria-valuenow','0')

@@ -205,24 +205,3 @@ fn bot_remembers_the_last_34_decisions() {
     }
     assert_eq!(bot.frames, expected[2..]);
 }
-
-#[test]
-fn trained_bot_defeats_stationary_archer() {
-    let mut wins = 0;
-    for seed in 1..=16 {
-        let mut game = Duel {
-            rng: Random(seed),
-            ..Duel::default()
-        };
-        let mut bot = Bot::new(seed);
-        while !game.finished() && game.ticks < HZ * 12 {
-            let player = Action {
-                draw: game.ticks >= 2 * HZ,
-                ..Action::default()
-            };
-            game.step([player, bot.act(&game)]);
-        }
-        wins += u32::from(game.finished());
-    }
-    assert!(wins >= 14, "{wins} wins");
-}

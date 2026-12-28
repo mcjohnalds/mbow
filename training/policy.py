@@ -3,6 +3,7 @@ from torch import nn
 from torch.distributions import Categorical
 
 WIDTH = 128
+FEATURES = 33
 HISTORY = 34
 HEADS = (9, 3, 3, 9, 9)
 
@@ -14,7 +15,7 @@ class Policy(nn.Module):
         if not 1 <= history <= HISTORY:
             raise ValueError("Invalid history length")
         self.history = history
-        self.embed = nn.Linear(32, width)
+        self.embed = nn.Linear(FEATURES, width)
         self.position = nn.Parameter(torch.randn(HISTORY, width) * 0.05)
         self.encoder = nn.TransformerEncoderLayer(
             width, 4, 2 * width, dropout=0, batch_first=True

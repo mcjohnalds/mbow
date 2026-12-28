@@ -2,10 +2,11 @@ use super::*;
 use std::f32::consts::FRAC_PI_2;
 
 pub(super) type Decision = [u8; 5];
-pub(super) type Observation = [f32; 32];
+pub(super) const FEATURES: usize = 33;
+pub(super) type Observation = [f32; FEATURES];
 
 pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
-    let mut obs = [0.; 32];
+    let mut obs = [0.; FEATURES];
     let me = game.players[side];
     let enemy = game.players[1 - side];
     let Vec3(x, y, z) = enemy.pos - me.pos;
@@ -57,7 +58,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
         if let Some(a) = arrow {
             let p = project(a.pos - me.pos);
             let v = project(a.velocity);
-            obs[26..].copy_from_slice(&[
+            obs[26..32].copy_from_slice(&[
                 p.0 / 16.,
                 p.1 / 4.,
                 p.2 / 16.,
@@ -71,7 +72,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
         obs[22..27].copy_from_slice(&[d / 16., fx, fz, lateral(me), lateral(enemy)]);
         if let Some(a) = arrow {
             let Vec3(x, y, z) = a.pos - me.pos;
-            obs[27..].copy_from_slice(&[
+            obs[27..32].copy_from_slice(&[
                 x / 16.,
                 y / 4.,
                 z / 16.,
@@ -80,6 +81,7 @@ pub(super) fn observe(game: &Duel, side: usize, local: bool) -> Observation {
             ]);
         }
     }
+    obs[32] = game.ticks as f32 / (120 * HZ) as f32;
     obs
 }
 

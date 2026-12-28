@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .policy import FEATURES
+
 
 @cache
 def load_library():
@@ -42,7 +44,7 @@ class Arena:
             if actions.shape != (2, self.n, 5) or actions.dtype != torch.uint8:
                 raise ValueError("Expected uint8 actions of shape [2, batch, 5]")
             actions = actions.cpu().contiguous()
-        obs = torch.empty((2, self.n, 32), dtype=torch.float32, device="cpu")
+        obs = torch.empty((2, self.n, FEATURES), dtype=torch.float32, device="cpu")
         self.lib.step_batch(
             self.batch,
             None if actions is None else actions.data_ptr(),

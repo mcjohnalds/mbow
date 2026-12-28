@@ -12,7 +12,7 @@ from torchrl.objectives.llm import GRPOLoss
 
 from training.arena import Arena
 from training.evaluate import summarize
-from training.policy import HEADS, Policy
+from training.policy import FEATURES, HEADS, Policy
 from training.train import (
     GROUP,
     WINDOWS,
@@ -48,6 +48,14 @@ class TrainingTest(unittest.TestCase):
             self.assertEqual(obs[:, :, 6].tolist(), [[1, 0, 1, 0], [0, 1, 0, 1]])
             torch.testing.assert_close(arena.step(actions), obs)
 
+    def test_elapsed_time_for_both_players(self):
+        with Arena([11]) as arena:
+            self.assertEqual(arena.step()[:, 0, 32].tolist(), [0, 0])
+            idle = torch.tensor([4, 0, 0, 3, 4], dtype=torch.uint8).repeat(2, 1, 1)
+            for _ in range(400):
+                obs = arena.step(idle)
+            self.assertEqual(obs[:, 0, 32].tolist(), [0.5, 0.5])
+
     def test_group_normalization_and_shared_opponent_noise(self):
         rewards = torch.tensor([1.0, 2.0, 3.0, 4.0, 4.0, 4.0])
         torch.testing.assert_close(
@@ -82,7 +90,7 @@ class TrainingTest(unittest.TestCase):
 
     def test_history_curriculum(self):
         policy = Policy().eval()
-        frames = torch.randn(3, 34, 32)
+        frames = torch.randn(3, 34, FEATURES)
         for length in WINDOWS:
             policy.history = length
             tokens = policy.embed(frames[:, -length:]) + policy.position[-length:]
@@ -138,7 +146,7 @@ class TrainingTest(unittest.TestCase):
         before = policy.output.weight.detach().clone()
         play = make_rollout(policy, opponent, GROUP)
         data, valid = play(np.arange(1, 3).repeat(GROUP), 1, steps=80)
-        self.assertEqual(data["frames"].shape[-2:], (34, 32))
+        self.assertEqual(data["frames"].shape[-2:], (34, FEATURES))
         torch.testing.assert_close(data["frames"][:, 33], data["frames"][:, :34, -1])
         data = data[valid]
         self.assertTrue((data["frames"][:, -1, [6, 17]] > 0).all())
@@ -207,7 +215,7 @@ class TrainingTest(unittest.TestCase):
         torch.backends.mha.set_fastpath_enabled(False)
         with patch("training.tournament.Arena") as arena, sdpa_kernel(SDPBackend.MATH):
             play = arena.return_value.__enter__.return_value.step
-            play.return_value = torch.ones(2, 3 * 3 * 16, 32)
+            play.return_value = torch.ones(2, 3 * 3 * 16, FEATURES)
             self.assertEqual(tournament(bots, 42, 1), [0.5] * 3)
             left, right = play.call_args.args[0][:, :, 0].reshape(2, 3, 3, 16)
             self.assertEqual(

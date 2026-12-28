@@ -105,7 +105,7 @@ fn missed_shots_keep_flying_beyond_the_arena() {
         let arrow = g.arrows[0];
         assert!(!arrow.in_arena());
         assert_eq!(arrow.state, 1);
-        assert_eq!(&controls::observe(&g, 1, true)[26..], &[0.; 6]);
+        assert_eq!(&controls::observe(&g, 1, true)[26..32], &[0.; 6]);
         run(&mut g, IDLE, 10);
         assert_eq!(g.arrows[0].state, 2);
         assert!(g.arrows[0].pos.1.abs() < 0.001);
@@ -331,7 +331,7 @@ fn local_view_tracks_motion_aim_walls_and_arrows_through_half_turn() {
         &obs[22..26],
         &[18.7 / 16., 12.7 / 16., 9.7 / 16., 13.7 / 16.]
     );
-    assert_eq!(&obs[26..], &[0.0625, 0.5, 0.25, -0.5, -0.25, -1.]);
+    assert_eq!(&obs[26..32], &[0.0625, 0.5, 0.25, -0.5, -0.25, -1.]);
     let rotate = |v: Vec3| Vec3(-v.0, v.1, -v.2);
     for p in &mut g.players {
         p.pos = rotate(p.pos);

@@ -43,7 +43,7 @@ impl Norm {
 #[repr(C)]
 struct Policy {
     position: [[f32; 128]; HISTORY],
-    embed: Linear<32, 128>,
+    embed: Linear<FEATURES, 128>,
     qkv: Linear<128, 384>,
     project: Linear<128, 128>,
     norm1: Norm,
@@ -131,7 +131,7 @@ pub(super) struct Bot {
 impl Bot {
     pub(super) fn new(seed: u32) -> Self {
         Self {
-            frames: [[0.; 32]; HISTORY],
+            frames: [[0.; FEATURES]; HISTORY],
             rng: Random((seed ^ 0xbc8ec817).max(1)),
             action: Action::default(),
             redraw: false,
@@ -176,7 +176,8 @@ impl Bot {
 
 #[test]
 fn exported_policy_matches_pytorch() {
-    let frames = from_fn(|t| from_fn(|i| (t * 32 + i) as f32 / (HISTORY * 16) as f32 - 1.));
+    let frames =
+        from_fn(|t| from_fn(|i| (t * FEATURES + i) as f32 * 2. / (HISTORY * FEATURES) as f32 - 1.));
     POLICY.with_borrow(|policy| {
         let result = policy.logits(&frames);
         for (i, expected) in [6, 9, 18, 30, 38].into_iter().zip(policy.reference) {

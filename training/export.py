@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from .policy import HISTORY, WIDTH, load
+from .policy import FEATURES, HISTORY, WIDTH, load
 
 
 def encode(checkpoint):
@@ -35,7 +35,8 @@ def encode(checkpoint):
         write(policy.output.weight, policy.output.bias + policy.bias.flatten())
         file.write(int(policy.local).to_bytes(4, "little"))
         file.write(policy.history.to_bytes(4, "little"))
-        frames = torch.arange(HISTORY * 32).view(1, HISTORY, 32) / (HISTORY * 16) - 1
+        size = HISTORY * FEATURES
+        frames = torch.arange(size).view(1, HISTORY, FEATURES) * 2 / size - 1
         write(policy(frames).flatten()[[6, 9, 18, 30, 38]])
         return file.getvalue()
 

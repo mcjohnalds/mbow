@@ -1,88 +1,73 @@
-# Training
-
-Run commands from the repository root. Use a new name for each run.
-
-## Setup
-
-Install Node.js 24, Rust, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run once.
+# Train a league on a Modal GPU
 
 ```
-npm ci
-rustup target add wasm32-unknown-unknown
-uvx modal@1.7.1 token new --activate --verify
+npm run train -- bow-01
 ```
 
-## Check the pipeline
+Run commands from the repository root. Choose a fresh name each time. The default job trains 16 independent bots from scratch for 200 rounds. It uses seed 72, the settings for the Hard bot, and costs about $0.035 at the rates we measured. One job handles training and tournament selection. Training leaves the web game unchanged. GPU runs can produce different winners.
+
+## Setup and troubleshooting
+
+Install Node.js 24, Rust, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run `npm ci` and `rustup target add wasm32-unknown-unknown`. If needed, authenticate once with `uvx modal@1.7.1 token new --activate --verify`.
+
+- Check the code locally with `npm run test:training`.
+- Check the full pipeline with `npm run train -- smoke-01 --pilot`. This runs just two small rounds. Use a normal run for a playable opponent.
+- To repeat an experiment with a different starting seed, run `npm run train -- bow-02 --seed 51`. The optional `--experiment` flag uses the same budget as the default.
+- After a disconnect, run `npm run train -- bow-01 --recover fc-...` using the original name and printed call ID.
+
+## Preview and evaluate
 
 ```
-npm run test:training
-npm run train pilot-01
+npm run export-bot -- runs/bow-01 --preview candidate
+npm run evaluate:dodge -- web/rosters/candidate.bin
+npm run dev
 ```
 
-The pilot runs two updates on Modal.
+Open `/?bots=candidate` on the dev server. It starts on the tournament winner. Use the numbered buttons or arrow keys to compare all 16 bots. The dodge check plays the winner against five scripted archers for 48 games each. Use head-to-head matches to compare strength as well.
 
-## Experiment
+The run directory contains the winner in `best.pt`, all 16 policies in `round-1/`, and tournament scores and training settings in `metrics.jsonl`. Keep the run directory for future comparisons.
 
-```
-npm run train -- experiment-01 --experiment
-```
-
-Training stops after 200 updates or 200 seconds, whichever comes first. Check `updates` and `retained` in `runs/experiment-01/metrics.jsonl` for the total updates and saved checkpoint. Pilots and experiments leave the game roster unchanged.
-
-## Production
+## Update the web game
 
 ```
-npm run train -- duel-01 --updates 750
+npm run export-bot -- runs/bow-01
+npm run build
+npx playwright test -c web
 ```
 
-This replaces `web/public/bots.bin`. Add `--no-export` to keep the current roster.
+Export replaces `web/public/bots.bin`. The build embeds the tournament winner as Hard in WebAssembly. The optional `/?bots` menu still loads all 16 bots. The default menu starts on Easy.
 
-## Fine-tune the champion on Modal
+Easy and Medium use separate trained policies. To change them, pass two standalone checkpoint paths in that order to `npm run export-levels -- EASY.pt MEDIUM.pt`. This writes `web/levels.bin`. Rebuild and test after changing it. The first release used bot 15 from a 60-round league and bot 4 from a 200-round league, both without counterfactual replay. Hard came from bot 8 of the standard seed 72 league.
 
-Start with a completed population run. The same transformer learns from counterfactual replays and then plays against itself. The browser runs just that transformer.
+Use `npm run deploy` to publish the current build to GitHub Pages when requested. Pushing the source branch alone leaves the live game unchanged.
 
-```
-npm run train:direct -- direct-01 --from-run runs/duel-01 --rounds 7
-npm run export-bot -- runs/duel-01 --champion runs/direct-01/final.pt --preview direct
-npm run evaluate:dodge -- web/rosters/direct.bin
-```
+## How the league learns
 
-In round one the bot faces the original roster. Later rounds split opponents evenly between the roster and the current policy. For every control, the simulator changes one choice for one decision and replays the other recorded choices over five decisions (0.75 seconds). Training penalizes choices that produce a worse health margin than the best alternative and rewards matching the original champion's probabilities. Each round saves `round-N.pt`.
+Each bot sees four observations per decision, including the current one. The league keeps that window fixed. The older GRPO trainer increased the window from 4 to 8, 16, and 34 observations as training progressed. The `legacy:*` scripts exist for historical comparisons.
 
-The final phase runs 20 batches of 384 self-play duels, each lasting up to 96 decisions. Both players react to the new state at every decision. Clipped policy updates use the joint probability of all choices and reward changes in the same health and win score as population training. Each decision gets credit for later changes with a discount of 0.96 per step. The run saves the result in `final.pt`.
+Every round rotates opponents and trains both players on their own decisions. Each bot plays 128 games on each side, up to 96 decisions per game. It learns from changes in its health advantage plus a bonus for winning or a penalty for losing. Each decision gets credit for the next change, plus later changes discounted by 0.96 per decision. The trainer adjusts the probability of the whole action and limits how much a change in probability can improve the training objective.
 
-Omit `--rounds` for a two-update replay pilot that saves only `round-1.pt`. To override replay settings for experiments, each `--target` takes a hold duration, a simulation duration (both in decisions), and the action head indices to score.
+After round 80 a short tournament selects four leaders. The trainer saves a frozen copy of each leader and assigns it to four bots as a reference. All 16 bots keep their own weights.
 
-Open `/?bots=direct` on the local dev server to play the preview. To recover a disconnected run, use `npm run train:direct -- direct-01 --recover fc-...`.
+Rounds 81 through 120 add counterfactual replay. The simulator changes one choice for one decision, holds all other recorded choices fixed, and compares the resulting health margins after up to five decisions (0.75 seconds). Each bot takes 32 extra training steps per round on batches of 512 examples from across the league. It learns to avoid costly choices while trying to match its reference's action probabilities. Only training uses the frozen copies.
 
-## Refine a champion locally
+The last 80 rounds continue regular league play without replay. A full-length tournament picks the winner. No bot needs a separate phase of training against itself.
 
-Run this after a population run. It uses the local CPU and leaves the original checkpoints intact.
+To adapt this method to another game, supply observations, discrete choices, scoring, and a termination condition. Replay needs a simulator that can reproduce a trajectory and try alternative choices. The trainer has no rules for particular movements or shots. These experiments cover only mbow.
 
-```
-npm run refine -- runs/duel-01 runs/duel-01/refined.pt --stage 3 3 40 0 --stage 1 5 20 2 3
-npm run export-bot -- runs/duel-01 --refined runs/duel-01/refined.pt
-npm run evaluate:dodge
-```
+### League experiment results
 
-Each stage replays duels against the roster with varied opponent action probabilities. It changes one action at a time, holds the remaining decisions fixed, and trains a small network to predict how much health advantage each choice costs compared with the best alternative. The next stage uses the updated champion.
+The comparison roster used 200 GRPO rounds, 60 GRPO rounds with replay, 20 more GRPO rounds, then 20 batches against each bot's own copy. Each league played that same roster in 4,096 full-length games, with every pairing on both sides. Champions played separately in 2,048 games per run. Draws count as games played.
 
-`--stage` takes the number of decisions to hold a choice, the number to simulate, the penalty strength, and one or more action head indices. The example refines movement (0) first, then bow timing (2) and horizontal aim (3). Use `--preview NAME` on export to leave the default roster untouched.
+| Training seed | Roster win rate | Champion win rate | Modal training cost |
+| --- | ---: | ---: | ---: |
+| 44 | 58.2% | 93.8% | $0.034 |
+| 51 | 64.5% | 94.0% | $0.036 |
+| 72 | 62.8% | 55.0% | $0.034 |
+| 93 | 66.5% | 48.7% | $0.036 |
 
-`evaluate:dodge` tests the default WebAssembly champion or a standalone roster file you supply. When the default champion includes auxiliary networks, it also tests the champion with those networks disabled. The shooter leads toward the last dodge, alternates sides, aims at center, or always leads to the left or right. Each mode runs 48 duels with a 45-second limit. Scores report the bot's wins, losses, and draws. Switches count consecutive lateral dodges that changed direction. This evaluation runs separately from the test suite.
+League training averaged $0.035 versus $0.117 for the comparison roster. A separate 260-round league won 57% against the four shorter leagues combined. It used more training and different settings, and only one starting seed.
 
-## Publish
+With seed 72, the standard league won 94% against a league that skipped replay, 98% against one that moved replay to the last 40 rounds, and 98% against one that spread 40 replay rounds over the last 120 rounds. Each comparison covered 2,048 games. All runs kept regular training active for 200 rounds. The result supports giving the bots time to adjust after replay. It does not establish why this helps.
 
-Publish the current roster to GitHub Pages.
-
-```
-npm run deploy
-```
-
-## Recover a disconnected run
-
-Use the original run name and printed call ID. Repeat `--no-export` if you used it.
-
-```
-npm run train -- duel-01 --recover fc-...
-```
+To separate opponent choice from scoring, four runs started from the same bots just before individual self-play. Each ran 20 rounds with 32 weight updates per round. Against the previous champion (joint-01), rewarding each decision for subsequent score changes won 52% with rotating opponents and 50% against copies during training. Giving every decision the game's final score relative to seven other games won 35% and 34%, respectively. Halving the weight updates produced the same ordering.

@@ -104,7 +104,18 @@ def make_rollout(policy, opponent, group_size=1):
 
 
 @torch.no_grad()
-def rollout(decide, device, local, group_size, length, pairs, seeds, side, steps=STEPS):
+def rollout(
+    decide,
+    device,
+    local,
+    group_size,
+    length,
+    pairs,
+    seeds,
+    side,
+    steps=STEPS,
+    tape=None,
+):
     records = []
     with Arena(seeds, local if side == 0 else local[::-1]) as arena:
         obs = arena.step()
@@ -118,7 +129,10 @@ def rollout(decide, device, local, group_size, length, pairs, seeds, side, steps
             if group_size > 1:
                 records.append((frames[:, -1].clone(), action, logp, alive))
             pair = torch.stack([action, rival] if side == 0 else [rival, action])
-            obs = arena.step(pair.byte())
+            pair = pair.byte()
+            if tape is not None:
+                tape.append(pair.transpose(0, 1))
+            obs = arena.step(pair)
             alive = (obs[:, :, 6] > 0).all(0)
             if not alive.any():
                 break
@@ -205,6 +219,13 @@ class Population:
     def refresh(self, bots):
         for name, value in self.params.items():
             torch.stack([b.get_parameter(name) for b in bots], out=value)
+
+    @torch.no_grad()
+    def copy_to(self, bots):
+        for name, params in self.params.items():
+            torch._foreach_copy_(
+                [bot.get_parameter(name) for bot in bots], params.unbind()
+            )
 
     def __call__(self, frames):
         def predict(params, buffers, x):

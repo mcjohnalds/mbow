@@ -101,13 +101,14 @@ function labelBot(){
 }
 const rosterName=new URLSearchParams(location.search).get('bots')
 const selecting=rosterName!==null
+const agent=new Uint8Array(sim.memory.buffer,sim.policy_ptr(),sim.agent_len())
+const size=sim.policy_len()
 if(selecting){
   const preview=import.meta.env.DEV&&/^[a-z0-9-]+$/.test(rosterName)
   const label=preview?rosterName+' Bot ':'Bot '
   const file=preview?'rosters/'+rosterName+'.bin':'bots.bin'
   const response=await fetch('./'+file,{cache:'no-store'})
   const bots=new Uint8Array(await response.arrayBuffer())
-  const size=sim.policy_len()
   const count=16
   const extra=bots.subarray(1+count*size)
   if(!response.ok||bots.length<1+count*size||bots[0]>=count||
@@ -126,7 +127,6 @@ if(selecting){
     if(current===i) return
     current=i
     const offset=1+i*size
-    const agent=new Uint8Array(sim.memory.buffer,sim.policy_ptr(),sim.agent_len())
     agent.set(bots.subarray(offset,offset+size))
     agent.fill(0,size)
     if(i===bots[0]) agent.set(extra,size)
@@ -152,8 +152,28 @@ if(selecting){
     if(!e.repeat) switchBot((current+(e.code==='ArrowRight'?1:-1)+count)%count)
   })
 }else{
-  reset()
-  labelBot()
+  const difficulty=document.getElementById('difficulty')!
+  const response=await fetch(new URL('./levels.bin',import.meta.url))
+  const levels=new Uint8Array(await response.arrayBuffer())
+  if(!response.ok||levels.length!==2*size) throw Error('Invalid difficulty policies')
+  const policies={
+    easy:levels.subarray(0,size),
+    medium:levels.subarray(size),
+    hard:agent.slice()
+  }
+  function choose(level:keyof typeof policies){
+    agent.fill(0)
+    agent.set(policies[level])
+    paused.hidden=true
+    reset()
+    labelBot()
+  }
+  difficulty.querySelectorAll('input').forEach(input=>{
+    input.checked=input.defaultChecked
+    input.onchange=()=>choose(input.value as keyof typeof policies)
+  })
+  difficulty.hidden=false
+  choose('easy')
 }
 function reset(){
   clearTimeout(restart)
@@ -204,7 +224,7 @@ window.addEventListener('blur',()=>{
 window.addEventListener('keydown',e=>{
   if(!playing){
     if(e.code==='Escape'&&!controls.hidden) showControls(false)
-    if(e.code==='Enter'&&!e.repeat&&controls.hidden&&document.activeElement===document.body) button.click()
+    if(e.code==='Enter'&&!e.repeat&&controls.hidden&&document.activeElement?.matches('body,#difficulty input')) button.click()
     return
   }
   if(e.code==='Escape') return document.exitPointerLock()

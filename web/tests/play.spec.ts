@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 declare global {
   interface Window {
-    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void }
+    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void, policy_ptr():number, policy_len():number }
   }
 }
 
@@ -121,7 +121,44 @@ test('a loss keeps focus and health visible until the next duel starts automatic
   await expect(page.getByRole('button',{name:'Resume'})).toBeVisible()
 })
 
-test('only ?bots enables manual opponent selection', async ({page})=>{
+test('difficulty loads distinct policies and changing it starts a fresh duel', async ({page})=>{
+  await page.goto('/')
+  const easy=page.getByRole('radio',{name:'Easy'})
+  const medium=page.getByRole('radio',{name:'Medium'})
+  const hard=page.getByRole('radio',{name:'Hard'})
+  const policy=()=>page.evaluate(async ()=>{
+    const {memory,policy_ptr,policy_len}=window.duel
+    const bytes=new Uint8Array(memory.buffer,policy_ptr(),policy_len())
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))
+  })
+  await expect(easy).toBeChecked()
+  await expect(page.locator('#play')).toBeEnabled()
+  const first=await policy()
+  await medium.check()
+  const second=await policy()
+  expect(second).not.toEqual(first)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#menu')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(medium).toBeChecked()
+  await expect(page.locator('#play')).toHaveText('Resume')
+  await hard.check()
+  await expect(page.locator('#play')).toHaveText('Play')
+  const champion=await policy()
+  expect(champion).not.toEqual(first)
+  expect(champion).not.toEqual(second)
+  await easy.check()
+  expect(await policy()).toEqual(first)
+  await hard.check()
+  await page.reload()
+  await expect(easy).toBeChecked()
+  await page.goto('/?bots')
+  await expect(page.locator('#play')).toBeEnabled()
+  await expect(page.getByRole('radiogroup')).toHaveCount(0)
+  expect(await policy()).toEqual(champion)
+})
+
+test('only ?bots enables the full roster', async ({page})=>{
   const rosters:string[]=[]
   page.on('request',request=>{
     if(request.url().endsWith('/bots.bin')) rosters.push(request.url())

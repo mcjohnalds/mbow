@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -46,12 +47,16 @@ def write(folder, blobs):
 
 
 @app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=7200)
-def learn(updates, seed, previous, experiment=False):
+def learn(updates, seed, previous, experiment=False, league=None):
     deadline = monotonic() + EXPERIMENT_SECONDS if experiment else None
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
     torch.backends.mha.set_fastpath_enabled(False)
     with TemporaryDirectory() as temp, sdpa_kernel(SDPBackend.MATH):
+        if league:
+            from .league import train_league
+
+            return train_league(seed, league == "pilot")
         source = None
         if previous:
             source = Path(temp) / "previous"
@@ -62,29 +67,56 @@ def learn(updates, seed, previous, experiment=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Train 16 bots on Modal.")
+    argv = sys.argv[1:] if argv is None else argv
+    legacy = "--legacy-grpo" in argv
+    parser = argparse.ArgumentParser(
+        prog="npm run legacy:grpo --" if legacy else "npm run train --",
+        description="Run the legacy GRPO trainer."
+        if legacy
+        else "Train a 16-bot league on a Modal GPU. By default run 200 rounds with "
+        "counterfactual replay in rounds 81 through 120. Save the roster and "
+        "tournament winner under runs/ without changing the game.",
+    )
     parser.add_argument("name", help="New run name under runs/")
-    parser.add_argument("--from-run", type=Path)
     parser.add_argument("--recover", help="Download a training call after a disconnect")
     parser.add_argument(
-        "--no-export", action="store_true", help="Keep the current game roster"
+        "--seed",
+        type=int,
+        default=44 if legacy else 72,
+        help="Training seed (default %(default)s)",
+    )
+    parser.add_argument("--legacy-grpo", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Keep the current game roster" if legacy else argparse.SUPPRESS,
     )
     budget = parser.add_mutually_exclusive_group()
-    budget.add_argument(
-        "--experiment",
-        action="store_true",
-        help=f"Screen a change for up to {EXPERIMENT_UPDATES} updates "
-        f"or {EXPERIMENT_SECONDS}s without exporting",
-    )
-    budget.add_argument(
-        "--updates",
-        type=int,
-        default=PILOT_UPDATES,
-        help="Maximum total updates per bot (default %(default)s for a pilot)",
-    )
-    parser.add_argument("--seed", type=int, default=44)
+    if legacy:
+        parser.add_argument("--from-run", type=Path)
+        budget.add_argument("--experiment", action="store_true")
+        budget.add_argument("--updates", type=int, default=PILOT_UPDATES)
+    else:
+        parser.set_defaults(from_run=None, league="experiment")
+        budget.add_argument(
+            "--pilot",
+            dest="league",
+            action="store_const",
+            const="pilot",
+            help="Run two small rounds to check the pipeline",
+        )
+        budget.add_argument(
+            "--experiment",
+            dest="league",
+            action="store_const",
+            const="experiment",
+            help="Use the standard 200-round budget (default)",
+        )
+        budget.add_argument(
+            "--league", choices=["pilot", "experiment"], help=argparse.SUPPRESS
+        )
     args = parser.parse_args(argv)
-    if args.experiment:
+    if legacy and args.experiment:
         args.updates = EXPERIMENT_UPDATES
     out = Path("runs") / args.name
     if (
@@ -94,7 +126,7 @@ def main(argv=None):
         or out.exists()
     ):
         parser.error("Choose a new run name")
-    if args.updates < 1:
+    if legacy and args.updates < 1:
         parser.error("Use a positive update count")
     if args.recover:
         result = modal.FunctionCall.from_id(args.recover).get()
@@ -114,7 +146,10 @@ def main(argv=None):
                 parser.error("Training already stopped at maximum memory")
             previous = files(args.from_run)
         with modal.enable_output(), app.run(detach=True):
-            call = learn.spawn(args.updates, args.seed, previous, args.experiment)
+            if not legacy:
+                call = learn.spawn(None, args.seed, None, league=args.league)
+            else:
+                call = learn.spawn(args.updates, args.seed, previous, args.experiment)
             print(f"Training call {call.object_id}", flush=True)
             result = call.get()
     row = json.loads(result["metrics.jsonl"])
@@ -124,11 +159,15 @@ def main(argv=None):
     winner = max(range(len(row["scores"])), key=row["scores"].__getitem__)
     (out / "best.pt").write_bytes(result[f"round-1/{winner}.pt"])
     if (
-        not args.no_export
+        legacy
+        and not args.no_export
         and not row.get("experiment")
         and row["updates"] > PILOT_UPDATES
     ):
         export(out)
+    print(f"Saved {out}/best.pt (bot {winner}) and the roster in {out}/round-1/")
+    if not legacy:
+        print(f"Preview with npm run export-bot -- {out} --preview candidate")
 
 
 if __name__ == "__main__":

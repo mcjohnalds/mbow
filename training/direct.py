@@ -81,7 +81,7 @@ def checkpoint(policy):
 @app.function(
     image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=EXPERIMENT_SECONDS
 )
-def train_direct(blobs, targets, rounds, seed):
+def train_direct(blobs, targets, rounds, seed, population=None):
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
     torch.backends.mha.set_fastpath_enabled(False)
@@ -92,10 +92,16 @@ def train_direct(blobs, targets, rounds, seed):
         raise ValueError(
             "Expected standalone policies with shared local observation history"
         )
-    policy = copy.deepcopy(base)
-    rivals = Population(bots)
-    checkpoints = {}
     with sdpa_kernel(SDPBackend.MATH):
+        if population:
+            from .interleave import finish_population, train_population
+
+            if population == "selfplay":
+                return finish_population(bots, seed)
+            return train_population(bots, seed, population == "pilot")
+        policy = copy.deepcopy(base)
+        rivals = Population(bots)
+        checkpoints = {}
         for r in range(rounds or 1):
             batches = [
                 dataset(
@@ -138,6 +144,7 @@ def main():
     parser.add_argument(
         "--rounds", type=int, choices=range(1, 11), help="Omit for a two-update pilot"
     )
+    parser.add_argument("--population", choices=["pilot", "experiment", "selfplay"])
     parser.add_argument("--recover")
     args = parser.parse_args()
     out = Path("runs") / args.name
@@ -148,6 +155,8 @@ def main():
     else:
         if not args.from_run:
             parser.error("Specify --from-run")
+        if args.population and (args.target or args.rounds):
+            parser.error("--population uses its own replay schedule")
         targets = args.target or [[1, 5, *range(len(HEADS))]]
         seen = set()
         for target in targets:
@@ -162,7 +171,9 @@ def main():
         ]
         blobs = [file.read_bytes() for file in files]
         with modal.enable_output(), app.run(detach=True):
-            call = train_direct.spawn(blobs, targets, args.rounds, args.seed)
+            call = train_direct.spawn(
+                blobs, targets, args.rounds, args.seed, args.population
+            )
             print("Training call", call.object_id, flush=True)
             result = call.get()
     write(out, result)

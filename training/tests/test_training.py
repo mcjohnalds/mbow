@@ -253,6 +253,62 @@ class TrainingTest(unittest.TestCase):
         for key in ("actions", "old", "frames"):
             torch.testing.assert_close(partial[key][slots], full[key][slots])
 
+    def test_grpo_replay_records_both_players_in_arena_order(self):
+        policy = Policy().eval()
+        play = make_rollout(policy, policy, GROUP)
+        seeds = np.arange(1, 3).repeat(GROUP)
+        for side in range(2):
+            tape = []
+            rows, _ = play(seeds, side, steps=24, tape=tape)
+            pairs = torch.stack(tape, 1)
+            torch.testing.assert_close(pairs[:, :, side].long(), rows["actions"])
+            with Arena(seeds) as arena:
+                obs = arena.step()
+                for step, pair in enumerate(tape):
+                    torch.testing.assert_close(obs[side], rows["frames"][:, step, -1])
+                    obs = arena.step(pair.transpose(0, 1))
+
+    def test_population_replay_trains_all_bots_and_saves_winner(self):
+        from training.interleave import train_population
+        from training.policy import load
+        from training.remote import write
+
+        bots = [Policy().eval() for _ in range(2)]
+        initial = [bot.output.weight.detach().clone() for bot in bots]
+        with (
+            TemporaryDirectory() as tmp,
+            redirect_stdout(None),
+            patch("training.train.SIZE", 2),
+            patch("training.interleave.SIZE", 2),
+            patch("training.interleave.GROUPS", 2),
+            patch("training.interleave.tournament", return_value=[0.3, 0.7]),
+            patch("training.interleave.optimize"),
+        ):
+            result = train_population(bots, 45, True)
+            out = Path(tmp) / "population"
+            write(out, result)
+            self.assertEqual(result["best.pt"], result["round-1/1.pt"])
+            for i, before in enumerate(initial):
+                bot = load(out / f"round-1/{i}.pt")
+                self.assertFalse(torch.equal(bot.output.weight, before))
+                torch.testing.assert_close(bot.state_dict(), bots[i].state_dict())
+                self.assertFalse(bot.refinements)
+
+    def test_population_self_play_ranks_the_updated_bots(self):
+        from training.interleave import finish_population
+
+        bots = [Policy().eval() for _ in range(2)]
+        with (
+            redirect_stdout(None),
+            patch("training.interleave.self_play") as play,
+            patch("training.interleave.tournament", return_value=[0.6, 0.4]),
+        ):
+            result = finish_population(bots, 46)
+        play.assert_has_calls(
+            [unittest.mock.call(bots[0], 46, 20), unittest.mock.call(bots[1], 47, 20)]
+        )
+        self.assertEqual(result["best.pt"], result["round-1/0.pt"])
+
     def test_grpo_changes_only_the_learner(self):
         policy = Policy(history=34).eval()
         opponent = copy.deepcopy(policy)
@@ -340,6 +396,7 @@ class TrainingTest(unittest.TestCase):
     def test_train_resume_and_export(self):
         from training import remote
         from training.export import encode, export
+        from training.levels import export_levels
 
         def short_rollout(bot, opponent, group):
             play = make_rollout(bot, opponent, group)
@@ -367,11 +424,20 @@ class TrainingTest(unittest.TestCase):
             learn.spawn.side_effect = lambda *args: Mock(get=lambda: local(*args))
             public = Path("web/public")
             public.mkdir(parents=True)
-            remote.main(["pilot", "--updates", "1", "--no-export"])
+            remote.main(["--legacy-grpo", "pilot", "--updates", "1", "--no-export"])
             roster = public / "bots.bin"
             self.assertFalse(roster.exists())
             remote.main(
-                ["more", "--updates", "2", "--from-run", "runs/pilot", "--seed", "45"]
+                [
+                    "--legacy-grpo",
+                    "more",
+                    "--updates",
+                    "2",
+                    "--from-run",
+                    "runs/pilot",
+                    "--seed",
+                    "45",
+                ]
             )
             for step, path in enumerate((Path("runs/pilot"), Path("runs/more")), 1):
                 row = json.loads((path / "metrics.jsonl").read_text())
@@ -388,13 +454,21 @@ class TrainingTest(unittest.TestCase):
                 encode(path / "round-1" / f"{i}.pt") for i in range(16)
             )
             self.assertFalse(roster.exists())
-            remote.main(["screen", "--experiment", "--from-run", "runs/more"])
+            remote.main(
+                ["--legacy-grpo", "screen", "--experiment", "--from-run", "runs/more"]
+            )
             learn.spawn.assert_called_with(200, 44, unittest.mock.ANY, True)
             row = json.loads(Path("runs/screen/metrics.jsonl").read_text())
             self.assertEqual(row["updates"], 3)
             self.assertTrue(row["experiment"])
             self.assertFalse(roster.exists())
             export(path)
+            self.assertEqual(roster.read_bytes(), expected)
+            easy, medium = (path / "round-1" / f"{i}.pt" for i in (3, 7))
+            export_levels(easy, medium)
+            self.assertEqual(
+                Path("web/levels.bin").read_bytes(), encode(easy) + encode(medium)
+            )
             self.assertEqual(roster.read_bytes(), expected)
             export(path, "test-2")
             self.assertEqual(Path("web/rosters/test-2.bin").read_bytes(), expected)
@@ -423,7 +497,7 @@ class TrainingTest(unittest.TestCase):
             chdir(tmp),
         ):
             result = {
-                "metrics.jsonl": b'{"scores":[1],"updates":2}',
+                "metrics.jsonl": b'{"scores":[1],"updates":200}',
                 "round-1/0.pt": b"bot",
             }
             learn.spawn.return_value.get.return_value = result
@@ -433,9 +507,10 @@ class TrainingTest(unittest.TestCase):
                 remote.main(["copy", "--recover", "fc-test", "--no-export"])
                 recover.assert_called_once_with("fc-test")
                 self.assertEqual(Path("runs/copy/best.pt").read_bytes(), b"bot")
-            learn.spawn.assert_called_once_with(2, 44, None, False)
+            learn.spawn.assert_called_once_with(None, 72, None, league="experiment")
+            remote.main(["trial", "--experiment", "--seed", "51"])
+            learn.spawn.assert_called_with(None, 51, None, league="experiment")
             export.assert_not_called()
-            result["metrics.jsonl"] = b'{"scores":[1],"updates":200}'
-            remote.main(["full", "--updates", "200"])
+            remote.main(["--legacy-grpo", "full", "--updates", "200"])
             learn.spawn.assert_called_with(200, 44, None, False)
             export.assert_called_once_with(Path("runs/full"))

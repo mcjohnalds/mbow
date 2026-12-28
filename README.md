@@ -6,7 +6,7 @@ AI for Minecraft bow duels.
 
 ![Four simultaneous bow duels featuring eight trained bots](docs/demo.webp)
 
-![mbot uses a 38k-parameter transformer. Bots earn rewards for new tactics, then one bot trains to win against opponents from every playstyle group.](docs/mbot.png)
+Select Easy, Medium, or Hard in the menu. The game starts on Easy. Changing difficulty while paused starts a fresh duel.
 
 ## Run game locally
 
@@ -18,6 +18,12 @@ npm ci
 npm run dev
 ```
 
-## Train
+## Train on a Modal GPU
 
-[Run experiments or train and deploy bots](training/README.md)
+```
+npm run train -- bow-01
+```
+
+Use a new name for each run. This trains 16 bots for 200 rounds with counterfactual replay in rounds 81 through 120. Seed 72 matches the training settings for Hard. Training saves the tournament winner in `runs/bow-01/best.pt` and leaves the game unchanged.
+
+[Training setup, preview, and deployment](training/README.md)

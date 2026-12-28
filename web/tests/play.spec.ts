@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test'
 
 declare global {
   interface Window {
-    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number):void, policy_ptr():number, policy_len():number, configure_bot(arrowVision:number,aim:number,bow:number,cooldownTicks:number,aimCenter:number):void }
-    botSettings: number[]
+    duel: { memory:WebAssembly.Memory, snapshot():number, reset(seed:number,level:number):void, policy_ptr():number, policy_len():number }
+    botLevel: number
   }
 }
 
@@ -22,11 +22,10 @@ test.beforeEach(async ({ page }) => {
       const {module,instance}=await instantiate(...args)
       const exports={...instance.exports}
       window.duel=exports as unknown as typeof window.duel
-      const {configure_bot}=window.duel
-      window.botSettings=[1,1,1,0,0]
-      window.duel.configure_bot=(arrowVision,aim,bow,cooldownTicks,aimCenter)=>{
-        window.botSettings=[arrowVision,aim,bow,cooldownTicks,aimCenter]
-        configure_bot(arrowVision,aim,bow,cooldownTicks,aimCenter)
+      const {reset}=window.duel
+      window.duel.reset=(seed,level)=>{
+        window.botLevel=level
+        reset(seed,level)
       }
       return {module,instance:{exports}}
     }
@@ -106,9 +105,9 @@ test('a loss keeps focus and health visible until the next duel starts automatic
       new Float32Array(memory.buffer,ptr,4)[3]=0
       return ptr
     }
-    window.duel.reset=seed=>{
+    window.duel.reset=(seed,level)=>{
       window.duel.snapshot=snapshot
-      reset(seed)
+      reset(seed,level)
     }
   })
   const result=page.getByText('You lost')
@@ -141,12 +140,11 @@ test('difficulty adjusts the same champion and starts a fresh duel', async ({pag
   await expect(easy).toBeChecked()
   await expect(page.locator('#play')).toBeEnabled()
   const champion=await policy()
-  const easySettings=await page.evaluate(()=>window.botSettings)
+  const level=()=>page.evaluate(()=>window.botLevel)
+  expect(await level()).toBe(1)
   await medium.check()
   expect(await policy()).toEqual(champion)
-  const mediumSettings=await page.evaluate(()=>window.botSettings)
-  expect(easySettings).toEqual([0,2,.45,40,.65])
-  expect(mediumSettings).toEqual([.5,.55,.06,2,.25])
+  expect(await level()).toBe(2)
   await page.keyboard.press('Enter')
   await expect(page.locator('#menu')).toBeHidden()
   await page.keyboard.press('Escape')
@@ -155,9 +153,9 @@ test('difficulty adjusts the same champion and starts a fresh duel', async ({pag
   await hard.check()
   await expect(page.locator('#play')).toHaveText('Play')
   expect(await policy()).toEqual(champion)
-  expect(await page.evaluate(()=>window.botSettings)).toEqual([1,1,1,0,0])
+  expect(await level()).toBe(0)
   await easy.check()
-  expect(await page.evaluate(()=>window.botSettings)).toEqual(easySettings)
+  expect(await level()).toBe(1)
   await hard.check()
   await page.reload()
   await expect(easy).toBeChecked()
@@ -165,7 +163,7 @@ test('difficulty adjusts the same champion and starts a fresh duel', async ({pag
   await expect(page.locator('#play')).toBeEnabled()
   await expect(page.getByRole('radiogroup')).toHaveCount(0)
   expect(await policy()).toEqual(champion)
-  expect(await page.evaluate(()=>window.botSettings)).toEqual([1,1,1,0,0])
+  expect(await level()).toBe(0)
 })
 
 test('only ?bots enables the full roster', async ({page})=>{

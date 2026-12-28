@@ -9,8 +9,7 @@ import { archer, arrowModel } from './archer'
 interface Simulation {
   memory: WebAssembly.Memory
   step(forward:number,right:number,yaw:number,pitch:number,keys:number):void
-  reset(seed:number):void
-  configure_bot(arrowVision:number,aim:number,bow:number,cooldownTicks:number,aimCenter:number):void
+  reset(seed:number,level:number):void
   cancel_draw():void
   policy_ptr():number
   policy_len():number
@@ -95,6 +94,7 @@ let fov=70,prevFov=70,drawAge=0
 let sprintWindow=0,clock=performance.now()
 let deathTicks=0
 
+let level=0
 let restart=0
 let opponent=''
 function labelBot(){
@@ -154,21 +154,16 @@ if(selecting){
   })
 }else{
   const difficulty=document.getElementById('difficulty')!
-  const settings={
-    easy:{arrowVision:0,aim:2,bow:.45,cooldown:2,aimCenter:.65},
-    medium:{arrowVision:.5,aim:.55,bow:.06,cooldown:.1,aimCenter:.25},
-    hard:{arrowVision:1,aim:1,bow:1,cooldown:0,aimCenter:0}
-  }
-  function choose(level:keyof typeof settings){
-    const {arrowVision,aim,bow,cooldown,aimCenter}=settings[level]
-    sim.configure_bot(arrowVision,aim,bow,Math.round(cooldown*sim.tick_rate()),aimCenter)
+  const levels={easy:1,medium:2,hard:0}
+  function choose(name:keyof typeof levels){
+    level=levels[name]
     paused.hidden=true
     reset()
     labelBot()
   }
   difficulty.querySelectorAll('input').forEach(input=>{
     input.checked=input.defaultChecked
-    input.onchange=()=>choose(input.value as keyof typeof settings)
+    input.onchange=()=>choose(input.value as keyof typeof levels)
   })
   difficulty.hidden=false
   choose('easy')
@@ -181,7 +176,7 @@ function reset(){
   accumulator=0
   deathTicks=0
   result.hidden=true
-  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0])
+  sim.reset(crypto.getRandomValues(new Uint32Array(1))[0],level)
   sim.snapshot()
   prev.set(state)
   showHealth()

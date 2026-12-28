@@ -35,7 +35,18 @@ npm run build
 npx playwright test -c web
 ```
 
-Export replaces `web/public/bots.bin`. All three levels use the tournament winner. Easy and Medium adjust arrow visibility and set aim and bow temperatures in `web/main.ts`. On Easy and Medium, aim choices below the fourth-best score or more than 6.25 points behind the best score lose probability smoothly as the gap grows. The simulator favors scores near the midpoint of the third and fourth choices, up to five points behind the best. Hard and the `/?bots` roster use the original probabilities. Bow timing controls shot strength. Easy uses temperatures of 2 for aim and 0.45 for bow timing. Medium uses 0.55 for aim and 0.06 for bow timing to favor higher scores. Both give a bonus to bow scores near the second-best choice and smoothly penalize choices more than one point behind the best. While drawing, they multiply the release probability by the draw fraction raised to the power of 2.5. The remaining probability goes to continuing the draw. After firing, Easy waits 2 seconds to draw again and Medium waits 0.1 seconds. Hard has no cooldown. All levels sample movement at temperature 1. Easy ignores the player’s bow draw and incoming arrows. Medium sees both the draw and the arrow for roughly half of shots. Both choose movement and stance every 0.75 seconds. Easy pauses on two thirds of movement decisions. Medium pauses on one third when it sees no arrow. Spotting a new arrow lets Medium move immediately. Wall steering pauses while an arrow is visible so Medium can dodge. The menu defaults to Easy.
+Export replaces `web/public/bots.bin`. All three levels use the tournament winner. The menu defaults to Easy. Hard and the `/?bots` roster use the original policy.
+
+Tune Easy and Medium in `sim/src/bot.rs`. In `Difficulty::weights`, each row sets a target rank (zero means best), the largest allowed score gap between the target and the best option, and the spread around that target. A wider spread gives more options a chance. Easy aims around the third choice and favors the second bow choice. Medium favors the best scores. Both become more likely to release as they draw the bow.
+
+| Setting | Easy | Medium | Hard |
+| --- | --- | --- | --- |
+| Player draws and arrows seen | None | Half | All |
+| Wait before drawing again | 2 s | 0.1 s | None |
+| Movement decision interval | 0.75 s | 0.75 s | 0.15 s |
+| Extra chance to pause without a visible arrow | 2/3 | 1/3 | None |
+
+Easy and Medium steer away from walls. Spotting an arrow lets Medium change movement immediately and overrides wall steering.
 
 Use `npm run deploy` to publish the current build to GitHub Pages when requested. Pushing the source branch alone leaves the live game unchanged.
 

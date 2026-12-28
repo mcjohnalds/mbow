@@ -413,13 +413,18 @@ mod browser {
     use super::*;
     use std::cell::RefCell;
     thread_local! {
-        static BOT: RefCell<bot::Bot> = RefCell::new(bot::Bot::new(1));
+        static BOT: RefCell<bot::Bot> = RefCell::new(bot::Bot::new(1, bot::Difficulty::Hard));
         static GAME: RefCell<Duel> = RefCell::new(Duel::default());
         static VIEW: RefCell<[f32; 16+SLOTS*8]> = const { RefCell::new([0.; 16+SLOTS*8]) };
     }
     #[unsafe(no_mangle)]
-    pub extern "C" fn reset(seed: u32) {
-        BOT.with_borrow_mut(|b| *b = bot::Bot::new(seed));
+    pub extern "C" fn reset(seed: u32, level: u32) {
+        let difficulty = match level {
+            1 => bot::Difficulty::Easy,
+            2 => bot::Difficulty::Medium,
+            _ => bot::Difficulty::Hard,
+        };
+        BOT.with_borrow_mut(|b| *b = bot::Bot::new(seed, difficulty));
         GAME.with_borrow_mut(|g| {
             *g = Duel {
                 rng: Random(seed.max(1)),

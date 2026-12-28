@@ -9,6 +9,10 @@ import torch
 from .policy import FEATURES, HEADS
 
 
+def score(own, enemy):
+    return (own + (own > 0).float()) - (enemy + (enemy > 0).float())
+
+
 @cache
 def load_library():
     suffix = "dylib" if sys.platform == "darwin" else "so"

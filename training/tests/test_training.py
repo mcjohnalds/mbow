@@ -119,6 +119,39 @@ class TrainingTest(unittest.TestCase):
         )
         self.assertTrue(torch.isfinite(policy(frames)).all())
 
+    def test_self_play_shares_delayed_credit_and_terminal_score(self):
+        from training.arena import score
+        from training.selfplay import returns
+
+        health = torch.tensor([[1.0, 1.0, 0.75, 0.75], [1.0, 1.0, 1.0, 0.0]])
+        margin = score(health, health.flip(0))
+        first = torch.tensor([0.375, 0.75, 2.0])
+        torch.testing.assert_close(returns(margin, 0.5), torch.stack([first, -first]))
+
+    def test_self_play_updates_one_policy_on_both_sides(self):
+        from training.selfplay import collect, log_probs, self_play
+
+        policy = Policy().eval()
+
+        def predict(frames):
+            actions = torch.tensor([4, 0, 0, 3, 4]).repeat(len(frames), 1)
+            n = len(frames) // 2
+            actions[:n, 2] = (frames[:n, -1, 7] == 1).long()
+            return actions.byte(), log_probs(policy(frames), actions)
+
+        frames, actions, old, advantage = collect(predict, [11], 4, 64, "cpu")
+        self.assertLess(len(frames), 128)
+        self.assertTrue((frames[:, -1, [6, 17]] > 0).all())
+        torch.testing.assert_close(log_probs(policy(frames), actions), old)
+        first, second = advantage.chunk(2)
+        self.assertTrue((first > 0).all())
+        torch.testing.assert_close(first, -second)
+        before = policy.output.weight.detach().clone()
+        self_play(policy, 44, 1, count=16, steps=40)
+        self.assertFalse(torch.equal(before, policy.output.weight))
+        self.assertTrue(torch.isfinite(policy(frames)).all())
+        self.assertFalse(policy.refinements)
+
     def test_enemy_arrow_age(self):
         with Arena([11]) as arena:
             self.assertEqual(arena.step()[:, 0, 33].tolist(), [0, 0])

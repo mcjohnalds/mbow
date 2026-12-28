@@ -39,17 +39,19 @@ This replaces `web/public/bots.bin`. Add `--no-export` to keep the current roste
 
 ## Fine-tune the champion on Modal
 
-Start with a completed population run. This updates the original transformer and saves one standalone checkpoint per round. Omit `--rounds` for a two-update pilot.
+Start with a completed population run. The same transformer learns from counterfactual replays and then plays against itself. The browser runs just that transformer.
 
 ```
-npm run train:direct -- direct-01 --from-run runs/duel-01 --target 3 3 0 --target 1 5 3 --rounds 7
-npm run export-bot -- runs/duel-01 --champion runs/direct-01/round-7.pt --preview direct
+npm run train:direct -- direct-01 --from-run runs/duel-01 --rounds 7
+npm run export-bot -- runs/duel-01 --champion runs/direct-01/final.pt --preview direct
 npm run evaluate:dodge -- web/rosters/direct.bin
 ```
 
-The first round collects duels against the original roster. Later rounds split opponents evenly between the roster and the current policy. Each `--target` gives the number of decisions to hold an action, the number to simulate, and the action head indices to score. The example holds movement for three decisions and tests horizontal aim for one decision over a five-decision window.
+In round one the bot faces the original roster. Later rounds split opponents evenly between the roster and the current policy. For every control, the simulator changes one choice for one decision and replays the other recorded choices over five decisions (0.75 seconds). Training penalizes choices that produce a worse health margin than the best alternative and rewards matching the original champion's probabilities. Each round saves `round-N.pt`.
 
-The loss penalizes probability on actions that leave the bot with a worse health margin than the best alternative. It also rewards matching the original champion's action probabilities, so the bot can preserve existing skills when choices tie. All heads train together. Only the updated transformer runs during play.
+The final phase runs 20 batches of 384 self-play duels, each lasting up to 96 decisions. Both players react to the new state at every decision. Clipped policy updates use the joint probability of all choices and reward changes in the same health and win score as population training. Each decision gets credit for later changes with a discount of 0.96 per step. The run saves the result in `final.pt`.
+
+Omit `--rounds` for a two-update replay pilot that saves only `round-1.pt`. To override replay settings for experiments, each `--target` takes a hold duration, a simulation duration (both in decisions), and the action head indices to score.
 
 Open `/?bots=direct` on the local dev server to play the preview. To recover a disconnected run, use `npm run train:direct -- direct-01 --recover fc-...`.
 

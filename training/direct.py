@@ -11,6 +11,7 @@ from .arena import alternatives
 from .policy import HEADS, load
 from .refine import replay
 from .remote import EXPERIMENT_SECONDS, app, image, write
+from .selfplay import self_play
 from .train import SIZE, Population
 
 STEPS = 72
@@ -64,6 +65,19 @@ def fit(policy, data, updates, lr):
     return loss.item()
 
 
+def checkpoint(policy):
+    buf = io.BytesIO()
+    torch.save(
+        {
+            "local": policy.local,
+            "history": policy.history,
+            "policy": policy.state_dict(),
+        },
+        buf,
+    )
+    return buf.getvalue()
+
+
 @app.function(
     image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=EXPERIMENT_SECONDS
 )
@@ -101,16 +115,11 @@ def train_direct(blobs, targets, rounds, seed):
                 f"Round {r + 1}, {len(data[0])} decisions, loss {loss:.4f}", flush=True
             )
             del data
-            buf = io.BytesIO()
-            torch.save(
-                {
-                    "local": policy.local,
-                    "history": policy.history,
-                    "policy": policy.state_dict(),
-                },
-                buf,
-            )
-            checkpoints[f"round-{r + 1}.pt"] = buf.getvalue()
+            checkpoints[f"round-{r + 1}.pt"] = checkpoint(policy)
+        if rounds:
+            self_play(policy, seed, 20)
+            checkpoints["final.pt"] = checkpoint(policy)
+            print("Finished self-play", flush=True)
     return checkpoints
 
 
@@ -137,10 +146,11 @@ def main():
     if args.recover:
         result = modal.FunctionCall.from_id(args.recover).get()
     else:
-        if not args.from_run or not args.target:
-            parser.error("Specify --from-run and --target")
+        if not args.from_run:
+            parser.error("Specify --from-run")
+        targets = args.target or [[1, 5, *range(len(HEADS))]]
         seen = set()
-        for target in args.target:
+        for target in targets:
             if len(target) < 3 or not 1 <= target[0] <= target[1] <= STEPS:
                 parser.error("Invalid target")
             for head in target[2:]:
@@ -152,7 +162,7 @@ def main():
         ]
         blobs = [file.read_bytes() for file in files]
         with modal.enable_output(), app.run(detach=True):
-            call = train_direct.spawn(blobs, args.target, args.rounds, args.seed)
+            call = train_direct.spawn(blobs, targets, args.rounds, args.seed)
             print("Training call", call.object_id, flush=True)
             result = call.get()
     write(out, result)

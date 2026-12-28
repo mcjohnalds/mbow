@@ -10,7 +10,7 @@ from tensordict.nn import CudaGraphModule
 from torch.func import functional_call, stack_module_state, vmap
 from torchrl.objectives.llm import GRPOLoss
 
-from .arena import Arena
+from .arena import Arena, score
 from .policy import HISTORY, Policy, load
 from .tournament import tournament
 
@@ -133,7 +133,7 @@ def rollout(decide, device, local, group_size, length, pairs, seeds, side, steps
             "losses": int(loss.sum()),
             "draws": int((~win & ~loss).sum()),
         }
-    reward = (win.float() - loss.float() + own - enemy).to(device)
+    reward = score(own, enemy).to(device)
     advantage = advantages(reward, group_size)
     frames, actions, logp, alive = (torch.stack(col, dim=1) for col in zip(*records))
     valid = alive.to(device)

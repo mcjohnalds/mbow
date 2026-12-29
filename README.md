@@ -1,5 +1,7 @@
 # mbow
 
+AI for Minecraft bow duels.
+
 [Duel against the AI in a browser](https://mcjohnalds.github.io/mbow/).
 
 ![Duels between bots](docs/demo.webp)

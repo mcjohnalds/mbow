@@ -64,6 +64,40 @@ The last 80 rounds continue regular league play without replay. A full-length to
 
 To adapt this method to another game, supply observations, discrete choices, scoring, and a termination condition. Replay needs a simulator that can reproduce a trajectory and try alternative choices. The trainer has no rules for particular movements or shots. These experiments cover only mbow.
 
+### Outcome-only critic experiment
+
+```
+npm run train -- critic-01 --critic variable
+```
+
+With `--critic`, games run until a result or the tournament limit of 800 decisions. The critic sees both players' current observations during training. Each bot still sees only its own history. The critic learns to predict the final tournament points (win 1, draw 0.5, loss 0) from 65,536 live positions per round. Health stays in the observations. The trainer gives no reward for a health lead.
+
+Bots learn from changes in the critic's estimate, using the actual result at the end. This gives generalized advantage estimation with gamma 1 and lambda 0.96. Replay changes one choice at a time at 16 sampled decisions per selected game. It scores each alternative with the critic or the actual result if the branch ends. Replay keeps the other recorded choices fixed.
+
+- `--critic one-step` scores the next state.
+- `--critic variable` samples a delay on a logarithmic scale from one decision through the remaining recording. All alternatives at a given decision use the same delay.
+
+The run saves `critic.pt` separately from the bots. In `metrics.jsonl`, compare `mse` with `constant_mse` to see how well the critic predicts each new round before fitting on it. The constant predictor always gives both players 0.5.
+
+For each variant, we trained two leagues from scratch with seeds 44 and 72. Each faced both standard leagues from those seeds. Each row covers 16,384 full-length games across all bot pairings and 8,192 separate champion games. We counted draws in the denominator. Each run used 200 rounds. The critic runs used longer games and more compute.
+
+| Critic mode | Roster win rate | Champion win rate |
+| --- | ---: | ---: |
+| One step | 7.9% | 1.2% |
+| Variable delay | 38.7% | 30.4% |
+| Variable delay with smoothing | 43.0% | 29.8% |
+
+We removed smoothing after repeating the variable-delay comparison with four more seeds (17, 51, 93, and 108) against the same opponents. The penalty added 0.25 times the mean absolute change in the critic's log odds between consecutive states. On the four new seeds, smoothing reduced the average roster win rate from 49.0% to 44.7%.
+
+Across all six seeds, smoothing helped three rosters and hurt three. Each variant played 49,152 roster games and 24,576 champion games.
+
+| Variable-delay critic | Roster win rate | Champion win rate |
+| --- | ---: | ---: |
+| Without smoothing | 45.6% | 37.6% |
+| With smoothing | 44.1% | 31.3% |
+
+We also ran seed 72 for 200 rounds without replay. Against the two standard leagues, the variable-delay critic roster won 26.0% with replay and 5.0% without it. Head to head, the roster with replay won 3,593 of 4,096 games (87.7%). Skipping replay also removed the extra updates and leader imitation, so this single-seed test measures the whole stage.
+
 ### League experiment results
 
 The comparison roster used 200 GRPO rounds, 60 GRPO rounds with replay, 20 more GRPO rounds, then 20 batches against each bot's own copy. Each league played that same roster in 4,096 full-length games, with every pairing on both sides. Champions played separately in 2,048 games per run. Draws count as games played.

@@ -21,18 +21,37 @@ from .train import (
 
 
 def replay_update(
-    learners, initial, optimizer, seeds, side, tape, frames, valid, batches, scale
+    learners,
+    initial,
+    optimizer,
+    seeds,
+    side,
+    tape,
+    frames,
+    valid,
+    batches,
+    scale,
+    critic=None,
 ):
     with torch.no_grad():
         device = learners.bias.device
-        actions = tape[::2]
-        scores = alternatives(seeds[::2], actions, side, 5, 1).to(device)
+        frames, mask = frames[::2], valid[::2]
+        if critic is None:
+            scores = alternatives(seeds[::2], tape[::2], side, 5, 1).to(device)
+            scores = scores.flatten(0, 1)
+            frames = frames.flatten(0, 1)
+            indices = torch.multinomial(
+                mask.flatten().float(), SIZE * batches * 512, replacement=True
+            )
+        else:
+            frames, scores = critic.replay(seeds[::2], tape[::2], side, frames, mask)
+            indices = torch.randint(len(frames), (SIZE * batches * 512,), device=device)
         best = (scores + learners.bias).amax(-1, keepdim=True)
-        cost = ((best - scores) / 0.35).clamp(0, 1)
-        mask = valid[::2].flatten().float()
-        indices = torch.multinomial(mask, SIZE * batches * 512, replacement=True)
-        frames = frames[::2].flatten(0, 1)[indices]
-        cost = cost.flatten(0, 1)[indices].unflatten(0, (SIZE, -1))
+        cost = best - scores
+        if critic is None:
+            cost = (cost / 0.35).clamp(0, 1)
+        cost = cost[indices].unflatten(0, (SIZE, -1))
+        frames = frames[indices]
         groups = frames.unflatten(0, (SIZE, -1))
         prior = torch.cat(
             [

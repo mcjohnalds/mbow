@@ -2,6 +2,7 @@ import numpy as np
 import torch
 from tensordict.nn import CudaGraphModule
 
+from .critic import Critic
 from .interleave import replay_update, roster
 from .policy import Policy
 from .selfplay import log_probs, policy_loss, trace
@@ -15,7 +16,7 @@ def seats(size, count, shift, device):
     return torch.cat([first, second], 1)
 
 
-def collect_games(predict, seeds, history, steps, order):
+def collect_games(predict, seeds, history, steps, order, critic=None):
     indices = order.flatten()
     inverse = indices.argsort()
 
@@ -23,7 +24,7 @@ def collect_games(predict, seeds, history, steps, order):
         actions, logp = predict(frames[indices])
         return actions[inverse], logp[inverse]
 
-    return trace(decide, seeds, history, steps, order.device)
+    return trace(decide, seeds, history, steps, order.device, critic)
 
 
 def update(learners, optimizer, games, order, batches, batch_size):
@@ -51,11 +52,14 @@ def replay_references(bots, scores):
     return Population([bots[i] for i in np.resize(leaders, len(bots))])
 
 
-def train_league(seed, pilot, device="cuda"):
+def train_league(seed, pilot, device="cuda", critic_mode=None):
     torch.manual_seed(seed)
     bots = [Policy().eval().to(device) for _ in range(SIZE)]
     learners = Population(bots)
     count, steps, batch_size = (16, 16, 64) if pilot else (128, 96, 2048)
+    critic = Critic(device, critic_mode) if critic_mode else None
+    if critic is not None:
+        steps = STEPS
     warm, replay, finish = (1, 1, 0) if pilot else (80, 40, 80)
     batches = 2 if pilot else 32
     total = warm + replay + finish
@@ -83,7 +87,9 @@ def train_league(seed, pilot, device="cuda"):
             seeds = rng.integers(1, 2**32, SIZE * count, dtype=np.uint32)
             shift = int(rng.integers(1, SIZE))
             order = seats(SIZE, count, shift, device)
-            games = collect_games(predict, seeds, learners.history, steps, order)
+            games = collect_games(
+                predict, seeds, learners.history, steps, order, critic
+            )
             update(
                 learners,
                 opt,
@@ -107,8 +113,14 @@ def train_league(seed, pilot, device="cuda"):
                     live.chunk(2)[side],
                     batches,
                     scale,
+                    critic,
                 )
             if step == 0 or (step + 1) % 20 == 0:
+                if critic is not None:
+                    print(critic.metrics[-1], flush=True)
                 print(f"Phase {phase + 1}, round {step + 1}/{rounds}", flush=True)
         learners.copy_to(bots)
-    return roster(bots, seed, "league", total, replay, batches, steps=STEPS)
+    result = roster(bots, seed, "league", total, replay, batches, steps=STEPS)
+    if critic is not None:
+        critic.save(result)
+    return result

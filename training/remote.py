@@ -47,7 +47,7 @@ def write(folder, blobs):
 
 
 @app.function(image=image, gpu=["A10G", "L4"], cpu=3, memory=8192, timeout=7200)
-def learn(updates, seed, previous, experiment=False, league=None):
+def learn(updates, seed, previous, experiment=False, league=None, critic=None):
     deadline = monotonic() + EXPERIMENT_SECONDS if experiment else None
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("high")
@@ -56,7 +56,7 @@ def learn(updates, seed, previous, experiment=False, league=None):
         if league:
             from .league import train_league
 
-            return train_league(seed, league == "pilot")
+            return train_league(seed, league == "pilot", critic_mode=critic)
         source = None
         if previous:
             source = Path(temp) / "previous"
@@ -97,6 +97,11 @@ def main(argv=None):
         budget.add_argument("--experiment", action="store_true")
         budget.add_argument("--updates", type=int, default=PILOT_UPDATES)
     else:
+        parser.add_argument(
+            "--critic",
+            choices=["one-step", "variable"],
+            help="Learn from game outcomes and score replay with a critic",
+        )
         parser.set_defaults(from_run=None, league="experiment")
         budget.add_argument(
             "--pilot",
@@ -147,7 +152,8 @@ def main(argv=None):
             previous = files(args.from_run)
         with modal.enable_output(), app.run(detach=True):
             if not legacy:
-                call = learn.spawn(None, args.seed, None, league=args.league)
+                options = {"critic": args.critic} if args.critic else {}
+                call = learn.spawn(None, args.seed, None, league=args.league, **options)
             else:
                 call = learn.spawn(args.updates, args.seed, previous, args.experiment)
             print(f"Training call {call.object_id}", flush=True)

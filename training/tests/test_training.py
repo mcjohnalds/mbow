@@ -503,6 +503,10 @@ class TrainingTest(unittest.TestCase):
             learn.spawn.assert_called_once_with(None, 72, None, league="experiment")
             remote.main(["trial", "--experiment", "--seed", "51"])
             learn.spawn.assert_called_with(None, 51, None, league="experiment")
+            remote.main(["critic", "--pilot", "--critic", "variable"])
+            learn.spawn.assert_called_with(
+                None, 72, None, league="pilot", critic="variable"
+            )
             export.assert_not_called()
             remote.main(["--legacy-grpo", "full", "--updates", "200"])
             learn.spawn.assert_called_with(200, 44, None, False)

@@ -102,3 +102,56 @@ unsafe extern "C" fn alternatives(
             }
         });
 }
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn successors(
+    seeds: *const u32,
+    n: usize,
+    steps: usize,
+    side: usize,
+    input: *const [Decision; 2],
+    ticks: *const [i64; 2],
+    samples: usize,
+    output: *mut [Observation; 2],
+) {
+    let seeds = unsafe { std::slice::from_raw_parts(seeds, n) };
+    let input = unsafe { std::slice::from_raw_parts(input, n * steps) };
+    let ticks = unsafe { std::slice::from_raw_parts(ticks, n * samples) };
+    let width = HEADS.iter().sum::<usize>();
+    let output = unsafe { std::slice::from_raw_parts_mut(output, n * samples * width) };
+    output
+        .par_chunks_mut(samples * width)
+        .enumerate()
+        .for_each(|(i, out)| {
+            let mut game = Duel {
+                rng: Random(seeds[i].max(1)),
+                ..Duel::default()
+            };
+            let tape = &input[i * steps..(i + 1) * steps];
+            let mut t = 0;
+            for (j, row) in out.chunks_mut(width).enumerate() {
+                let [tick, end] = ticks[i * samples + j].map(|v| v as usize);
+                while t < tick {
+                    advance(&mut game, tape[t]);
+                    t += 1;
+                }
+                let mut index = 0;
+                for (head, count) in HEADS.into_iter().enumerate() {
+                    for choice in 0..count {
+                        let mut branch = game.clone();
+                        let mut pair = tape[t];
+                        pair[side][head] = choice as u8;
+                        advance(&mut branch, pair);
+                        for &next in &tape[t + 1..end] {
+                            if branch.finished() {
+                                break;
+                            }
+                            advance(&mut branch, next);
+                        }
+                        row[index] = [side, 1 - side].map(|player| observe(&branch, player, true));
+                        index += 1;
+                    }
+                }
+            }
+        });
+}

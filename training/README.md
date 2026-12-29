@@ -54,7 +54,7 @@ Use `npm run deploy` to publish the current build to GitHub Pages when requested
 
 ## How the league learns
 
-Each bot sees four observations per decision, including the current one. Each observation includes the position, velocity, and age of the two most recent visible enemy arrows still flying inside the arena, newest first. Missing arrows have zeroes in their slots. Older checkpoints ignore the second slot. The league keeps the history window fixed. The older GRPO trainer increased the window from 4 to 8, 16, and 34 observations as training progressed. The `legacy:*` scripts exist for historical comparisons.
+Each bot sees four observations per decision, including the current one. Each observation includes the position, velocity, and age of the two most recent visible enemy arrows still flying inside the arena, newest first. Missing arrows have zeroes in their slots. Older checkpoints ignore the second slot. The league keeps the history window fixed.
 
 Every round rotates opponents and trains both players on their own decisions. Each bot plays 128 games on each side, up to 96 decisions per game. It learns from changes in its health advantage plus a bonus for winning or a penalty for losing. Each decision gets credit for the next change, plus later changes discounted by 0.96 per decision. The trainer adjusts the probability of the whole action and limits how much a change in probability can improve the training objective.
 
@@ -72,12 +72,11 @@ To adapt this method to another game, supply observations, discrete choices, sco
 npm run train -- critic-01 --critic variable
 ```
 
-With `--critic`, games run until a result or the tournament limit of 800 decisions. The critic sees both players' current observations during training. Each bot still sees only its own history. The critic learns to predict the final tournament points (win 1, draw 0.5, loss 0) from 65,536 live positions per round. Health stays in the observations. The trainer gives no reward for a health lead.
+With `--critic variable`, games run until a result or the tournament limit of 800 decisions. The critic sees both players' current observations during training. Each bot still sees only its own history. The critic learns to predict the final tournament points (win 1, draw 0.5, loss 0) from 65,536 live positions per round. Health stays in the observations. The trainer gives no reward for a health lead.
 
 Bots learn from changes in the critic's estimate, using the actual result at the end. This gives generalized advantage estimation with gamma 1 and lambda 0.96. Replay changes one choice at a time at 16 sampled decisions per selected game. It scores each alternative with the critic or the actual result if the branch ends. Replay keeps the other recorded choices fixed.
 
-- `--critic one-step` scores the next state.
-- `--critic variable` samples a delay on a logarithmic scale from one decision through the remaining recording. All alternatives at a given decision use the same delay.
+Replay samples a delay on a logarithmic scale from one decision through the remaining recording. All alternatives at a given decision use the same delay.
 
 The run saves `critic.pt` separately from the bots. In `metrics.jsonl`, compare `mse` with `constant_mse` to see how well the critic predicts each new round before fitting on it. The constant predictor always gives both players 0.5.
 

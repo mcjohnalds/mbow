@@ -1,6 +1,3 @@
-import io
-import json
-
 import torch
 from torch import nn
 
@@ -11,9 +8,8 @@ from .train import STEPS
 
 
 class Critic(nn.Module):
-    def __init__(self, device, mode):
+    def __init__(self, device):
         super().__init__()
-        self.mode = mode
         self.net = nn.Sequential(
             nn.Linear(2 * FEATURES, 128),
             nn.SiLU(),
@@ -74,13 +70,10 @@ class Critic(nn.Module):
     @torch.no_grad()
     def replay(self, seeds, tape, side, frames, valid):
         ticks = torch.multinomial(valid.float(), 16, replacement=True).sort(1).values
-        if self.mode == "one-step":
-            ends = ticks + 1
-        else:
-            remaining = valid.sum(1, keepdim=True) - ticks
-            u = torch.rand_like(ticks, dtype=torch.float)
-            delay = (u * (remaining + 1).log()).exp().long()
-            ends = ticks + delay.minimum(remaining)
+        remaining = valid.sum(1, keepdim=True) - ticks
+        u = torch.rand_like(ticks, dtype=torch.float)
+        delay = (u * (remaining + 1).log()).exp().long()
+        ends = ticks + delay.minimum(remaining)
         states = successors(seeds, tape, side, ticks, ends).to(frames.device)
         live = ongoing(states) & (ends[..., None] < STEPS)
         points = torch.where(live, self.values(states), outcome(states))
@@ -93,12 +86,3 @@ class Critic(nn.Module):
         )
         rows = torch.arange(len(seeds), device=frames.device)[:, None]
         return frames[rows, ticks].flatten(0, 1), scores
-
-    def save(self, result):
-        buf = io.BytesIO()
-        torch.save(self.state_dict(), buf)
-        result["critic.pt"] = buf.getvalue()
-        row = json.loads(result["metrics.jsonl"])
-        row["critic_replay"] = self.mode
-        row["critic"] = self.metrics
-        result["metrics.jsonl"] = (json.dumps(row) + "\n").encode()

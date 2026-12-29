@@ -1,6 +1,5 @@
 import torch
 from torch import nn
-from torch.distributions import Categorical
 
 WIDTH = 128
 FEATURES = 41
@@ -59,11 +58,6 @@ class Policy(nn.Module):
                 prior * (1 - regret.amax(-1, keepdim=True)) - net.strength * regret
             )
         return logits
-
-    def get_dist(self, data, logits_key):
-        dist = Categorical(logits=self(data["frames"]), validate_args=False)
-        dist.mask = data["mask"]
-        return dist
 
 
 def load(path):

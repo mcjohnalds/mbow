@@ -1,9 +1,12 @@
+import io
+import json
+
 import numpy as np
 import torch
 from tensordict.nn import CudaGraphModule
 
 from .critic import Critic
-from .interleave import replay_update, roster
+from .interleave import replay_update
 from .policy import Policy
 from .selfplay import log_probs, policy_loss, trace
 from .tournament import tournament
@@ -52,12 +55,12 @@ def replay_references(bots, scores):
     return Population([bots[i] for i in np.resize(leaders, len(bots))])
 
 
-def train_league(seed, pilot, device="cuda", critic_mode=None):
+def train_league(seed, pilot, device="cuda", use_critic=False):
     torch.manual_seed(seed)
     bots = [Policy().eval().to(device) for _ in range(SIZE)]
     learners = Population(bots)
     count, steps, batch_size = (16, 16, 64) if pilot else (128, 96, 2048)
-    critic = Critic(device, critic_mode) if critic_mode else None
+    critic = Critic(device) if use_critic else None
     if critic is not None:
         steps = STEPS
     warm, replay, finish = (1, 1, 0) if pilot else (80, 40, 80)
@@ -120,7 +123,36 @@ def train_league(seed, pilot, device="cuda", critic_mode=None):
                     print(critic.metrics[-1], flush=True)
                 print(f"Phase {phase + 1}, round {step + 1}/{rounds}", flush=True)
         learners.copy_to(bots)
-    result = roster(bots, seed, "league", total, replay, batches, steps=STEPS)
+    scores = tournament(bots, seed + replay, STEPS)
+    result = {f"round-1/{i}.pt": checkpoint(bot) for i, bot in enumerate(bots)}
+    metrics = {
+        "round": 1,
+        "seed": seed,
+        "scores": scores,
+        "updates": total,
+        "population": "league",
+        "experiment": True,
+        "replay_rounds": replay,
+        "batches": batches,
+    }
     if critic is not None:
-        critic.save(result)
+        result["critic.pt"] = serialize(critic.state_dict())
+        metrics.update(critic_replay="variable", critic=critic.metrics)
+    result["metrics.jsonl"] = (json.dumps(metrics) + "\n").encode()
     return result
+
+
+def serialize(state):
+    buf = io.BytesIO()
+    torch.save(state, buf)
+    return buf.getvalue()
+
+
+def checkpoint(policy):
+    return serialize(
+        {
+            "local": policy.local,
+            "history": policy.history,
+            "policy": policy.state_dict(),
+        }
+    )

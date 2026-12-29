@@ -86,18 +86,17 @@ class LeagueTest(unittest.TestCase):
             patch("training.train.SIZE", 3),
             patch("training.interleave.SIZE", 3),
             patch("training.league.SIZE", 3),
-            patch("training.interleave.tournament", return_value=[0.4, 0.8, 0.3]),
+            patch("training.league.tournament", return_value=[0.4, 0.8, 0.3]),
             patch.object(remote, "app"),
             patch.object(remote, "learn") as learn,
-            patch.object(remote, "export") as export,
             sdpa_kernel(SDPBackend.MATH),
         ):
             result = league.train_league(43, True, "cpu")
             learn.spawn.return_value = Mock(get=lambda: result)
             with chdir(tmp):
                 remote.main(["trial", "--pilot", "--seed", "43"])
-            learn.spawn.assert_called_once_with(None, 43, None, league="pilot")
-            export.assert_not_called()
+            learn.spawn.assert_called_once_with(43, True, False)
+            self.assertFalse((Path(tmp) / "web").exists())
             root = Path(tmp) / "runs/trial"
             metrics = json.loads((root / "metrics.jsonl").read_text())
             self.assertEqual((metrics["updates"], metrics["replay_rounds"]), (2, 1))

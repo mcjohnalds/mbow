@@ -60,7 +60,7 @@ class CriticTest(unittest.TestCase):
             successors([11], tape, 0, ticks, ends + 1)
 
     def test_replay_uses_exact_points_at_terminal_and_time_limit(self):
-        critic = Critic("cpu", "one-step")
+        critic = Critic("cpu")
         states = torch.zeros(1, 16, sum(HEADS), 2, FEATURES)
         states[..., 6] = 1
         states[:, :, 0, 0, 6] = 0
@@ -79,7 +79,7 @@ class CriticTest(unittest.TestCase):
                 self.assertEqual(scores[0, 0, :3].tolist(), [0, 1, value])
 
     def test_critic_learns_from_results_and_gives_opposite_credit(self):
-        critic = Critic("cpu", "variable")
+        critic = Critic("cpu")
         initial = critic.net[0].weight.detach().clone()
 
         def predict(frames):

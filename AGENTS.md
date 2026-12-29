@@ -4,7 +4,7 @@ Never request real pointer lock during testing, even in headless browsers. Run `
 
 ## Training
 
-Use `npm run train -- NAME` with a fresh name for a normal run or experiment. This runs the complete 200-round league on a Modal GPU, using seed 72 by default. All 16 bots learn throughout. Only rounds 81 through 120 add counterfactual replay. The job includes final tournament selection. Skip separate fine-tuning, GRPO, and individual self-play. The `legacy:*` commands reproduce older methods only.
+Use `npm run train -- NAME` with a fresh name for a normal run or experiment. This runs the complete 200-round league on a Modal GPU, using seed 72 by default. All 16 bots learn throughout. Only rounds 81 through 120 add counterfactual replay. The job includes final tournament selection. Skip separate fine-tuning, GRPO, and individual self-play.
 
 Keep heavy compute on Modal unless the user explicitly requests a local run. Use `npm run test:training` for local checks and `npm run train -- NAME --pilot` for a two-round pipeline check. Keep debugging runs at pilot size. Use larger budgets only for requested training or experiments.
 

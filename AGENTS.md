@@ -10,7 +10,7 @@ Keep heavy compute on Modal unless the user explicitly requests a local run. Use
 
 After a disconnect, use `npm run train -- NAME --recover fc-...` with the original name and printed call ID before starting a replacement.
 
-Training leaves the game unchanged. Use `npm run export-bot -- runs/NAME --preview candidate` to try the winner at `/?bots=candidate`. For an approved release, `npm run export-bot -- runs/NAME` replaces the champion for all difficulties and the full roster. Tune Easy and Medium in `sim/src/bot.rs`. The browser passes the selected level on reset. See [training/README.md](training/README.md) for testing and deployment.
+Training leaves the game unchanged. Use `npm run export-bot -- runs/NAME --preview candidate` to try the winner at `/?bots=candidate`. For an approved release, `npm run export-bot -- runs/NAME` replaces the champion for all difficulties and the full roster. Tune Easy and Medium in `sim/src/bot.rs`. The browser passes the selected level on reset. See [DEVELOPMENT.md](DEVELOPMENT.md) for testing and deployment.
 
 Never add game-specific logic to the training process unless the user approves it or it is temporary experimental code. Prefer game-agnostic methods.
 

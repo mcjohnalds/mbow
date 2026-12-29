@@ -4,7 +4,9 @@
 npm run train -- bow-01
 ```
 
-Run commands from the repository root. Choose a fresh name each time. The default job trains 16 independent bots from scratch for 200 rounds. It uses seed 72, the settings for the Hard bot, and costs about $0.035 at the rates we measured. One job handles training and tournament selection. Training leaves the web game unchanged. GPU runs can produce different winners.
+Run commands from the repository root. Choose a fresh name each time. The default job trains 16 independent bots from scratch for 200 rounds. It uses seed 72 and costs about $0.035 at the rates we measured. One job handles training and tournament selection. Training leaves the web game unchanged. GPU runs can produce different winners.
+
+The live champion is Bot 11 from `critic-c72`, a seed 72 run with variable replay delays and critic smoothing. It won 1,201 of 2,048 games (58.6%) against the previous champion. We kept the winning weights after removing smoothing from the trainer.
 
 ## Setup and troubleshooting
 

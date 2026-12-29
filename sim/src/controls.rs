@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 
 pub(super) const HEADS: [usize; 5] = [9, 3, 3, 9, 9];
 pub(super) type Decision = [u8; 5];
-pub(super) const FEATURES: usize = 34;
+pub(super) const FEATURES: usize = 41;
 pub(super) type Observation = [f32; FEATURES];
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
@@ -49,11 +49,6 @@ pub(super) fn observe_with_arrows(
             p.sneaking as u8 as f32,
         ]);
     }
-    let arrow = game
-        .arrows
-        .iter()
-        .filter(|a| a.state == 1 && a.owner != side && a.in_arena() && visible(a))
-        .min_by_key(|a| a.age);
     if local {
         let wall = |dx: f32, dz: f32| {
             let axis = |pos: f32, dir: f32, limit: f32| {
@@ -66,10 +61,31 @@ pub(super) fn observe_with_arrows(
             axis(me.pos.0, dx, WIDTH).min(axis(me.pos.2, dz, DEPTH)) / 16.
         };
         obs[22..26].copy_from_slice(&[wall(fx, fz), wall(-fx, -fz), wall(-fz, fx), wall(fz, -fx)]);
-        if let Some(a) = arrow {
-            let p = project(a.pos - me.pos);
-            let v = project(a.velocity);
-            obs[26..32].copy_from_slice(&[
+    } else {
+        let lateral = |p: Archer| (x * p.movement.2 - z * p.movement.0) * 4. / d;
+        obs[22..27].copy_from_slice(&[d / 16., fx, fz, lateral(me), lateral(enemy)]);
+    }
+    obs[32] = game.ticks as f32 / (120 * HZ) as f32;
+    let mut recent: [Option<&Arrow>; 2] = [None; 2];
+    for arrow in game
+        .arrows
+        .iter()
+        .filter(|a| a.state == 1 && a.owner != side && a.in_arena() && visible(a))
+    {
+        if recent[0].is_none_or(|a| arrow.shot > a.shot) {
+            recent = [Some(arrow), recent[0]];
+        } else if recent[1].is_none_or(|a| arrow.shot > a.shot) {
+            recent[1] = Some(arrow);
+        }
+    }
+    for (arrow, (start, age)) in recent.into_iter().zip([(26, 33), (34, 40)]) {
+        let Some(a) = arrow else { break };
+        let p = a.pos - me.pos;
+        let v = a.velocity;
+        if local {
+            let p = project(p);
+            let v = project(v);
+            obs[start..start + 6].copy_from_slice(&[
                 p.0 / 16.,
                 p.1 / 4.,
                 p.2 / 16.,
@@ -77,23 +93,17 @@ pub(super) fn observe_with_arrows(
                 v.1 / 3.,
                 v.2 / 3.,
             ]);
-        }
-    } else {
-        let lateral = |p: Archer| (x * p.movement.2 - z * p.movement.0) * 4. / d;
-        obs[22..27].copy_from_slice(&[d / 16., fx, fz, lateral(me), lateral(enemy)]);
-        if let Some(a) = arrow {
-            let Vec3(x, y, z) = a.pos - me.pos;
-            obs[27..32].copy_from_slice(&[
-                x / 16.,
-                y / 4.,
-                z / 16.,
-                a.velocity.0 / 3.,
-                a.velocity.2 / 3.,
+        } else {
+            obs[start + 1..start + 6].copy_from_slice(&[
+                p.0 / 16.,
+                p.1 / 4.,
+                p.2 / 16.,
+                v.0 / 3.,
+                v.2 / 3.,
             ]);
         }
+        obs[age] = a.age.min(8) as f32 / 8.;
     }
-    obs[32] = game.ticks as f32 / (120 * HZ) as f32;
-    obs[33] = arrow.map_or(0., |a| a.age.min(8) as f32 / 8.);
     obs
 }
 

@@ -6,7 +6,7 @@ npm run train -- bow-01
 
 Run commands from the repository root. Choose a fresh name each time. The default job trains 16 independent bots from scratch for 200 rounds. It uses seed 72 and costs about $0.035 at the rates we measured. One job handles training and tournament selection. Training leaves the web game unchanged. GPU runs can produce different winners.
 
-The live champion is Bot 11 from `critic-c72`, a seed 72 run with variable replay delays and critic smoothing. It won 1,201 of 2,048 games (58.6%) against the previous champion. We kept the winning weights after removing smoothing from the trainer.
+The live champion is Bot 7 from `two-arrow72`. It tracks the two most recent visible enemy arrows and won 1,432 of 2,048 games (69.9%) against Bot 11 from `critic-c72`. We used seed 72, variable replay delays, and critic smoothing for this experiment. The standard trainer omits smoothing.
 
 ## Setup and troubleshooting
 
@@ -54,7 +54,7 @@ Use `npm run deploy` to publish the current build to GitHub Pages when requested
 
 ## How the league learns
 
-Each bot sees four observations per decision, including the current one. The league keeps that window fixed. The older GRPO trainer increased the window from 4 to 8, 16, and 34 observations as training progressed. The `legacy:*` scripts exist for historical comparisons.
+Each bot sees four observations per decision, including the current one. Each observation includes the position, velocity, and age of the two most recent visible enemy arrows still flying inside the arena, newest first. Missing arrows have zeroes in their slots. Older checkpoints ignore the second slot. The league keeps the history window fixed. The older GRPO trainer increased the window from 4 to 8, 16, and 34 observations as training progressed. The `legacy:*` scripts exist for historical comparisons.
 
 Every round rotates opponents and trains both players on their own decisions. Each bot plays 128 games on each side, up to 96 decisions per game. It learns from changes in its health advantage plus a bonus for winning or a penalty for losing. Each decision gets credit for the next change, plus later changes discounted by 0.96 per decision. The trainer adjusts the probability of the whole action and limits how much a change in probability can improve the training objective.
 
@@ -99,6 +99,12 @@ Across all six seeds, smoothing helped three rosters and hurt three. Each varian
 | With smoothing | 44.1% | 31.3% |
 
 We also ran seed 72 for 200 rounds without replay. Against the two standard leagues, the variable-delay critic roster won 26.0% with replay and 5.0% without it. Head to head, the roster with replay won 3,593 of 4,096 games (87.7%). Skipping replay also removed the extra updates and leader imitation, so this single-seed test measures the whole stage.
+
+### Two-arrow experiment
+
+We matched the seed, 200 rounds, variable replay, and critic smoothing of `critic-c72` for one experimental run, `two-arrow72`. Bot 7 beat Bot 11 in 1,432 of 2,048 games (69.9%), with 605 losses and 11 draws. The new roster won 2,460 of 4,096 games (60.1%). Both comparisons swapped sides. Bot 11 and its roster used the original single-arrow observation.
+
+In 1,200 scripted openings per condition, a full-power shot hit Bot 11 13 times alone and 103 times when a minimum-power shot followed four ticks later. It hit Bot 7 4 times alone and 56 times with the follow-up. Hiding the second arrow from Bot 7 increased the latter count to 68. This one run cannot establish how much of the overall win rate came from the extra input.
 
 ### League experiment results
 

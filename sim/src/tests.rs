@@ -344,6 +344,33 @@ fn aim_offsets_reach_seventy_degrees_on_both_axes() {
 }
 
 #[test]
+fn two_latest_visible_enemy_arrows_survive_slot_wraparound() {
+    let mut game = Duel::default();
+    game.next = SLOTS - 1;
+    for ticks in [DRAW_TICKS, 3, 3] {
+        run(&mut game, Action { draw: true, ..IDLE }, ticks);
+        run(
+            &mut game,
+            Action {
+                pitch: 0.06,
+                ..IDLE
+            },
+            1,
+        );
+    }
+    let obs = controls::observe(&game, 1, true);
+    assert_eq!([obs[33], obs[40]], [1. / 8., 5. / 8.]);
+    let skip_latest = controls::observe_with_arrows(&game, 1, true, |a| a.shot != 3);
+    assert_eq!(&skip_latest[26..32], &obs[34..40]);
+    assert_eq!([skip_latest[33], skip_latest[40]], [5. / 8., 1.]);
+    assert!(skip_latest[39] < -0.8);
+    assert_eq!(&controls::observe(&game, 0, true)[33..], &[0.; 8]);
+    game.arrows[0].state = 2;
+    game.arrows[SLOTS - 1].pos.0 = WIDTH + 1.;
+    assert_eq!(&controls::observe(&game, 1, true)[34..], &[0.; 7]);
+}
+
+#[test]
 fn local_view_tracks_motion_aim_walls_and_arrows_through_half_turn() {
     let mut g = Duel::default();
     assert_eq!(

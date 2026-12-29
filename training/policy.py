@@ -3,7 +3,7 @@ from torch import nn
 from torch.distributions import Categorical
 
 WIDTH = 128
-FEATURES = 34
+FEATURES = 41
 HISTORY = 34
 HEADS = (9, 3, 3, 9, 9)
 
@@ -79,5 +79,12 @@ def load(path):
         )
     for key, strength in state.get("refinements", {}).items():
         policy.refinements[key] = Regret(strength)
+    if weights["embed.weight"].size(1) == 34:
+        inputs = [
+            "embed.weight",
+            *(f"refinements.{k}.0.weight" for k in policy.refinements),
+        ]
+        for key in inputs:
+            weights[key] = nn.functional.pad(weights[key], (0, FEATURES - 34))
     policy.load_state_dict(weights)
     return policy.eval()

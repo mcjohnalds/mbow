@@ -85,6 +85,13 @@ class TrainingTest(unittest.TestCase):
                 file,
             )
             after = load(file)(x)
+            legacy = torch.load(file, weights_only=True)
+            for key in ("embed.weight", "refinements.2.0.weight"):
+                legacy["policy"][key] = legacy["policy"][key][:, :34]
+            torch.save(legacy, file)
+            single = x.clone()
+            single[:, :, 34:] = 0
+            torch.testing.assert_close(load(file)(x), bot(single))
         torch.testing.assert_close(after, bot(x))
         torch.testing.assert_close(after[:, [0, 1, 3, 4]], before[:, [0, 1, 3, 4]])
         self.assertFalse(torch.equal(after[:, 2], before[:, 2]))
@@ -161,6 +168,18 @@ class TrainingTest(unittest.TestCase):
             actions[0, 0, 2] = 2
             for age in (3 / 8, 6 / 8, 1, 0):
                 self.assertEqual(arena.step(actions)[:, 0, 33].tolist(), [0, age])
+
+    def test_weak_followup_keeps_full_power_arrow_visible(self):
+        with Arena([11]) as arena:
+            actions = torch.tensor([4, 0, 0, 3, 4], dtype=torch.uint8).repeat(2, 1, 1)
+            for bow in [0] * 7 + [1, 0, 1]:
+                actions[0, 0, 2] = bow
+                obs = arena.step(actions)
+            enemy = obs[1, 0]
+            self.assertEqual(enemy[[33, 40]].tolist(), [3 / 8, 1])
+            self.assertLess(abs(enemy[31]), 0.2)
+            self.assertLess(enemy[39], -0.8)
+            self.assertFalse(arena.step(actions)[1, 0, 34:].any())
 
     def test_elapsed_time_for_both_players(self):
         with Arena([11]) as arena:

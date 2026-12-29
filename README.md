@@ -26,6 +26,6 @@ npm run train -- bow-01
 
 Use a new name for each run. This trains 16 bots for 200 rounds with counterfactual replay in rounds 81 through 120. Training saves the tournament winner in `runs/bow-01/best.pt` and leaves the game unchanged.
 
-The live game uses Bot 11 from the `critic-c72` experiment. Choose Terminator to play against it at full strength.
+The live game uses Bot 7 from `two-arrow72`. Choose Terminator to play against it at full strength.
 
 [Training setup, preview, and deployment](training/README.md)
